@@ -1,0 +1,66 @@
+name: NSKSign
+options:
+  bundleIdPrefix: com.nsksign
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+    ENABLE_BITCODE: NO
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  NSKSign:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Vendor
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nsksign.app
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: NSKSign
+        INFOPLIST_KEY_UIRequiredDeviceCapabilities: arm64
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        # zsign + OpenSSL 静态库
+        OTHER_LDFLAGS:
+          - "-force_load"
+          - "$(SRCROOT)/Vendor/libzsign.a"
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Vendor/include"
+          - "$(SRCROOT)/Vendor/openssl/include"
+        LIBRARY_SEARCH_PATHS:
+          - "$(SRCROOT)/Vendor"
+          - "$(SRCROOT)/Vendor/openssl/lib"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    info:
+      path: Sources/App/Info.plist
+      properties:
+        CFBundleDisplayName: NSKSign
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportsDocumentBrowser: false
+        # 允许打开 http 本地服务（安装用）
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # 允许通过 itms-services 打开安装
+        LSApplicationQueriesSchemes:
+          - itms-services
+          - itms-apps

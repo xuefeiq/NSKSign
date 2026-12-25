@@ -1,0 +1,13 @@
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+.build-zsign/
+.build/
+Vendor/libzsign.a
+Vendor/openssl/
+Vendor/include/
+DerivedData/
+*.ipa
+*.p12
+*.mobileprovision
+!Vendor/wrapper/
