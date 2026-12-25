@@ -52,7 +52,7 @@ enum P12Inspector {
         var notBefore: Date?
         var notAfter: Date?
 
-        if let d = ZSignBridge.certificateInfo(from: der) {
+        if let d = ZSignBridge.certificateInfo(fromDER: der) {
             ou = (d["teamID"] as? String) ?? ""
             cn = (d["commonName"] as? String) ?? ""
             org = (d["organization"] as? String) ?? ""
