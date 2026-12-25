@@ -1,0 +1,89 @@
+//
+//  ZSignBridge.mm
+//  NSKSign
+//
+
+#import "ZSignBridge.h"
+
+#include <openssl/pkcs7.h>
+#include <openssl/bio.h>
+#include <openssl/asn1.h>
+
+#include "zsig_wrapper.h"
+
+@implementation ZSignBridge
+
+/// 取 PKCS7 SignedData 的内嵌内容（mobileprovision 的 plist 就在这里）
+static NSData *ExtractSignedContent(PKCS7 *p7) {
+    if (!p7) return nil;
+    if (!PKCS7_type_is_signed(p7)) return nil;
+    if (p7->d.sign == NULL) return nil;
+    if (p7->d.sign->contents == NULL) return nil;
+
+    ASN1_TYPE *contents = p7->d.sign->contents;
+    if (contents->type != V_ASN1_OCTET_STRING) return nil;
+
+    ASN1_OCTET_STRING *os = contents->value.octet_string;
+    if (os == NULL || os->data == NULL || os->length <= 0) return nil;
+
+    return [NSData dataWithBytes:os->data length:(NSUInteger)os->length];
+}
+
++ (NSData *)provisionContentFromData:(NSData *)data {
+    if (data.length == 0) return nil;
+
+    BIO *bio = BIO_new_mem_buf(data.bytes, (int)data.length);
+    if (bio == NULL) return nil;
+
+    PKCS7 *p7 = d2i_PKCS7_bio(bio, NULL);
+    BIO_free(bio);
+    if (p7 == NULL) return nil;
+
+    NSData *result = ExtractSignedContent(p7);
+    PKCS7_free(p7);
+    return result;
+}
+
++ (BOOL)signAppAtPath:(NSString *)appPath
+              p12Path:(NSString *)p12Path
+          p12Password:(NSString *)p12Password
+        provisionPath:(NSString *)provisionPath
+     entitlementsPath:(NSString *)entitlementsPath
+                error:(NSError **)error {
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    if (![fm fileExistsAtPath:appPath]) {
+        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+            userInfo:@{NSLocalizedDescriptionKey: @"找不到要签名的 .app 目录"}];
+        return NO;
+    }
+    if (![fm fileExistsAtPath:p12Path]) {
+        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+            userInfo:@{NSLocalizedDescriptionKey: @"找不到 p12 证书文件"}];
+        return NO;
+    }
+    if (![fm fileExistsAtPath:provisionPath]) {
+        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+            userInfo:@{NSLocalizedDescriptionKey: @"找不到描述文件"}];
+        return NO;
+    }
+
+    int ok = zsig_sign_folder(
+        appPath.fileSystemRepresentation,
+        p12Path.fileSystemRepresentation,
+        (p12Password ?: @"").UTF8String,
+        provisionPath.fileSystemRepresentation,
+        entitlementsPath ? entitlementsPath.fileSystemRepresentation : NULL
+    );
+
+    if (ok == 0 && error) {
+        const char *msg = zsig_last_error();
+        NSString *desc = msg ? [NSString stringWithUTF8String:msg] : @"zsign 签名失败";
+        if (desc.length == 0) desc = @"zsign 签名失败";
+        *error = [NSError errorWithDomain:@"NSKSign" code:2
+            userInfo:@{NSLocalizedDescriptionKey: desc}];
+    }
+    return ok != 0;
+}
+
+@end
