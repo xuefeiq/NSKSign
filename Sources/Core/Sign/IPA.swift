@@ -38,7 +38,7 @@ enum IPAArchive {
         return dict
     }
 
-    /// 把 IPA 解包到目录（只解 Payload 以及 _CodeSignature 先删后重写类的东西）
+    /// 把 IPA 解包到目录，返回 .app 路径
     @discardableResult
     static func extract(ipa: URL, to dir: URL) throws -> URL {
         let fm = FileManager.default
@@ -71,32 +71,43 @@ enum IPAArchive {
         return app
     }
 
-    /// 把目录重新打包成 IPA
+    /// 把解包根目录（含 Payload）重新打包成 IPA
+    ///
+    /// 注意：**只收 Payload/ 下的文件**。解包根目录里通常还放着
+    /// entitlements.plist、README 等中间产物，绝不能打进包里，
+    /// 也绝不能把正在写出的 ipa 自己打进去。
     static func pack(folder: URL, to ipa: URL) throws {
         let fm = FileManager.default
         let writer = ZipWriter()
 
-        // 保持相对路径，Payload/ 开头
-        let root = folder
         guard let enumerator = fm.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            at: folder,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey],
             options: []
         ) else {
-            throw ZipError.badArchive("无法遍历 \(root.path)")
+            throw ZipError.badArchive("无法遍历 \(folder.path)")
         }
 
-        let rootPath = root.standardizedFileURL.path
+        let rootPath = folder.standardizedFileURL.path
+        let ipaPath = ipa.standardizedFileURL.path
         var files: [(String, URL)] = []
+
         for case let url as URL in enumerator {
             let rv = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             if rv.isDirectory == true { continue }
             if rv.isSymbolicLink == true { continue }
-            var rel = url.standardizedFileURL.path
+
+            let abs = url.standardizedFileURL.path
+            if abs == ipaPath { continue }
+
+            var rel = abs
             if rel.hasPrefix(rootPath) {
                 rel = String(rel.dropFirst(rootPath.count))
             }
             if rel.hasPrefix("/") { rel = String(rel.dropFirst()) }
+
+            // 只收 Payload
+            guard rel.hasPrefix("Payload/") else { continue }
             files.append((rel, url))
         }
         files.sort { $0.0 < $1.0 }
@@ -109,29 +120,27 @@ enum IPAArchive {
             try writer.addFile(path: rel, data: data, executable: executable)
         }
 
-        try? fm.removeItem(at: ipa)
+        if fm.fileExists(atPath: ipa.path) {
+            try fm.removeItem(at: ipa)
+        }
         try writer.write(to: ipa)
     }
 
     /// 清理签名遗留（重签前必须删）
     static func cleanSignature(in appDir: URL) throws {
         let fm = FileManager.default
-        let targets = [
-            "_CodeSignature",
-            "SC_Info",
-            "CodeResources",
-        ]
+        let targets: Set<String> = ["_CodeSignature", "SC_Info", "CodeResources"]
         guard let enumerator = fm.enumerator(at: appDir, includingPropertiesForKeys: nil) else { return }
         var toRemove: [URL] = []
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
-            let parentIsApp = url.deletingLastPathComponent().pathExtension == "app"
-            let parentIsFramework = url.deletingLastPathComponent().pathExtension == "framework"
             if targets.contains(name) {
                 toRemove.append(url)
-            } else if name.hasSuffix(".app") && url.standardizedFileURL != appDir.standardizedFileURL
-                        && (parentIsApp || parentIsFramework || url.path.contains("/PlugIns/")) {
-                // 嵌套 app / extension
+            } else if url.pathExtension == "app" && url.standardizedFileURL != appDir.standardizedFileURL {
+                // 嵌套 app / extension：各自带 _CodeSignature
+                let nested = url.appendingPathComponent("_CodeSignature")
+                if fm.fileExists(atPath: nested.path) { toRemove.append(nested) }
+            } else if url.pathExtension == "framework" {
                 let nested = url.appendingPathComponent("_CodeSignature")
                 if fm.fileExists(atPath: nested.path) { toRemove.append(nested) }
             }
@@ -148,8 +157,7 @@ enum IPAArchive {
         if fm.fileExists(atPath: main.path) {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: main.path)
         }
-        // Frameworks 里的同名二进制
-        if let en = fm.enumerator(at: appDir, includingPropertiesForKeys: [.isDirectoryKey]) {
+        if let en = fm.enumerator(at: appDir, includingPropertiesForKeys: nil) {
             for case let url as URL in en {
                 guard url.pathExtension == "framework" else { continue }
                 let name = url.deletingPathExtension().lastPathComponent

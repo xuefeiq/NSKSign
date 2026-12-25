@@ -2,14 +2,8 @@ import Foundation
 
 /// 签名引擎。不关心证书从哪来，只认 CertBundle。
 ///
-/// 流程：
-///   1. 解包 IPA
-///   2. 清理旧签名
-///   3. 算出最终 Bundle ID，改写 Info.plist
-///   4. 生成 entitlements.plist（从描述文件取）
-///   5. 调 zsign 签 .app 目录
-///   6. 重新打包 IPA
-///   7. 生成 manifest + 安装链接
+/// 流程：解包 → 清旧签名 → 定 Bundle ID 改 Info.plist → 生成 entitlements
+///      → zsign 签名 → 重打包 → 交给调用方做安装服务
 final class SignEngine: @unchecked Sendable {
 
     struct Result {
@@ -17,14 +11,18 @@ final class SignEngine: @unchecked Sendable {
         var bundleID: String
         var displayName: String
         var version: String
-        var installURL: String
     }
 
-    private let workRoot: URL
+    private let workRoot: URL     // 临时目录，每任务用完即删
+    private let outputDir: URL    // 成品目录，持久保留
 
-    init(workRoot: URL) {
+    init(workRoot: URL, outputDir: URL? = nil) {
         self.workRoot = workRoot
-        try? FileManager.default.createDirectory(at: workRoot, withIntermediateDirectories: true)
+        self.outputDir = outputDir ?? workRoot.deletingLastPathComponent()
+            .appendingPathComponent("Signed", isDirectory: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: workRoot, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: self.outputDir, withIntermediateDirectories: true)
     }
 
     func sign(
@@ -77,7 +75,7 @@ final class SignEngine: @unchecked Sendable {
             try newInfo.write(to: infoPath, options: .atomic)
         }
 
-        // 5. entitlements
+        // 5. entitlements（必须从描述文件派生）
         progress("生成 entitlements…", 0.25)
         let entsDict = EntitlementsBuilder.build(
             from: cert.entitlements,
@@ -88,7 +86,7 @@ final class SignEngine: @unchecked Sendable {
         let entsPath = jobDir.appendingPathComponent("entitlements.plist")
         try EntitlementsBuilder.write(entsDict, to: entsPath)
 
-        // 6. 权限修正
+        // 6. 可执行权限修正
         try IPAArchive.fixExecutablePermissions(in: appDir, executableName: executableName)
 
         // 7. 真正签名
@@ -107,23 +105,19 @@ final class SignEngine: @unchecked Sendable {
             entitlementsPath: entsPath.path
         )
 
-        // 8. 重打包
+        // 8. 重打包到成品目录（不能写在 jobDir，否则被 defer 删掉）
         progress("重新打包…", 0.75)
-        let outIPA = jobDir.appendingPathComponent("\(appName)-signed.ipa")
+        let outName = "\(appName)-signed-\(String(jobID.prefix(8))).ipa"
+        let outIPA = outputDir.appendingPathComponent(outName)
         try IPAArchive.pack(folder: jobDir, to: outIPA)
 
-        // 9. manifest
-        progress("准备安装…", 0.9)
-        let finalName = displayName ?? originalName
         progress("完成", 1.0)
 
-        // 注：真实 installURL 由调用方（LocalHTTPServer 启动后）填充
         return Result(
             ipaURL: outIPA,
             bundleID: finalBundleID,
-            displayName: finalName,
-            version: version,
-            installURL: ""
+            displayName: displayName ?? originalName,
+            version: version
         )
     }
 }
