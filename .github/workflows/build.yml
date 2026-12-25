@@ -19,12 +19,9 @@ jobs:
       - name: typecheck
         run: |
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          echo "Xcode: $(xcodebuild -version | head -1)"
-          echo "SDK: $SDK"
-          echo "source files: $(find Sources -name '*.swift' | wc -l)"
-          echo ""
-
           FILES=$(find Sources -name '*.swift' | sort)
+          echo "Xcode: $(xcodebuild -version | head -1)"
+          echo "files: $(echo "$FILES" | wc -l)"
 
           set +e
           xcrun --sdk iphoneos swiftc \
@@ -37,19 +34,28 @@ jobs:
           CODE=$?
           set -e
 
-          echo "========== ERRORS =========="
-          grep -E ": error: " /tmp/tc.log || echo "(no errors)"
-          echo ""
-          echo "========== WARNINGS (first 40) =========="
-          grep -E ": warning: " /tmp/tc.log | head -40 || echo "(no warnings)"
-          echo ""
-          echo "error count: $(grep -cE ': error: ' /tmp/tc.log || true)"
-          echo "warning count: $(grep -cE ': warning: ' /tmp/tc.log || true)"
+          ERRS=$(grep -E ": error: " /tmp/tc.log || true)
+          WARNS=$(grep -E ": warning: " /tmp/tc.log || true)
+          NERR=$(echo -n "$ERRS" | grep -c "error:" || true)
+          NWARN=$(echo -n "$WARNS" | grep -c "warning:" || true)
+
+          echo "error count: $NERR  warning count: $NWARN"
+          echo "$ERRS"
+
+          # 写进 job summary，方便外部直接读
+          {
+            echo "## error count: $NERR  warning count: $NWARN"
+            echo ""
+            echo '### errors'
+            echo '```'
+            echo "$ERRS"
+            echo '```'
+            echo '### warnings'
+            echo '```'
+            echo "$WARNS" | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
           if [ $CODE -ne 0 ]; then
-            echo ""
-            echo "========== RAW TAIL =========="
-            tail -60 /tmp/tc.log
             exit 1
           fi
-          echo "类型检查通过"
