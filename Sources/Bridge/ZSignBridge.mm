@@ -8,14 +8,40 @@
 #include <openssl/pkcs7.h>
 #include <openssl/bio.h>
 #include <openssl/asn1.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+#include <openssl/bn.h>
+
+#include <cstring>
+#include <ctime>
 
 #include "zsig_wrapper.h"
+
+// ASN1_TIME -> Unix 时间戳
+static double TimestampFromASN1Time(const ASN1_TIME *t) {
+    if (t == NULL) return 0;
+    struct tm tmv;
+    std::memset(&tmv, 0, sizeof(tmv));
+    if (ASN1_TIME_to_tm(t, &tmv) != 1) return 0;
+    time_t epoch = timegm(&tmv);
+    if (epoch <= 0) return 0;
+    return (double)epoch;
+}
+
+// 取 X509 Name 里的某个 NID，拼成 NSString
+static NSString *NameField(X509_NAME *name, int nid) {
+    if (name == NULL) return @"";
+    char buf[1024];
+    int n = X509_NAME_get_text_by_NID(name, nid, buf, (int)sizeof(buf));
+    if (n <= 0) return @"";
+    return [NSString stringWithUTF8String:buf] ?: @"";
+}
 
 @implementation ZSignBridge
 
 /// 取 PKCS7 SignedData 的内嵌内容（mobileprovision 的 plist 就在这里）
 static NSData *ExtractSignedContent(PKCS7 *p7) {
-    if (!p7) return nil;
+    if (p7 == NULL) return nil;
     if (!PKCS7_type_is_signed(p7)) return nil;
     if (p7->d.sign == NULL) return nil;
     if (p7->d.sign->contents == NULL) return nil;
@@ -42,6 +68,41 @@ static NSData *ExtractSignedContent(PKCS7 *p7) {
     NSData *result = ExtractSignedContent(p7);
     PKCS7_free(p7);
     return result;
+}
+
++ (NSDictionary<NSString *, id> *)certificateInfoFromDER:(NSData *)der {
+    if (der.length == 0) return nil;
+
+    const unsigned char *p = (const unsigned char *)der.bytes;
+    X509 *x = d2i_X509(NULL, &p, (long)der.length);
+    if (x == NULL) return nil;
+
+    NSMutableDictionary<NSString *, id> *out = [NSMutableDictionary dictionary];
+
+    X509_NAME *subject = X509_get_subject_name(x);
+    out[@"teamID"]       = NameField(subject, NID_organizationalUnitName);
+    out[@"commonName"]   = NameField(subject, NID_commonName);
+    out[@"organization"] = NameField(subject, NID_organizationName);
+
+    // 序列号（十六进制）
+    ASN1_INTEGER *sn = X509_get_serialNumber(x);
+    if (sn != NULL) {
+        BIGNUM *bn = ASN1_INTEGER_to_BN(sn, NULL);
+        if (bn != NULL) {
+            char *hex = BN_bn2hex(bn);
+            if (hex != NULL) {
+                out[@"serial"] = [NSString stringWithUTF8String:hex] ?: @"";
+                OPENSSL_free(hex);
+            }
+            BN_free(bn);
+        }
+    }
+
+    out[@"notBefore"] = @(TimestampFromASN1Time(X509_get0_notBefore(x)));
+    out[@"notAfter"]  = @(TimestampFromASN1Time(X509_get0_notAfter(x)));
+
+    X509_free(x);
+    return out;
 }
 
 + (BOOL)signAppAtPath:(NSString *)appPath
