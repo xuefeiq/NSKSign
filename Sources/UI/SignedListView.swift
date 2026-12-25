@@ -1,21 +1,26 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SignedListView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.openURL) private var openURL
-
-    @State private var pendingInstall: String?
 
     var body: some View {
         NavigationStack {
             List {
                 if state.signed.isEmpty {
                     Section {
-                        ContentUnavailableView(
-                            "还没有签过包",
-                            systemImage: "shippingbox",
-                            description: Text("到「签名」页选一个 IPA 开始")
-                        )
+                        VStack(spacing: 10) {
+                            Image(systemName: "shippingbox")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("还没有签过包").font(.headline)
+                            Text("到「签名」页选一个 IPA 开始")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                     }
                 } else {
                     Section("成品（\(state.signed.count)）") {
@@ -53,7 +58,7 @@ struct SignedListView: View {
               let url = URL(string: urlString) else { return }
         openURL(url) { accepted in
             if !accepted {
-                state.errorMessage = "无法打开安装链接。请确认在工作时把本 App 切到前台，再试一次。"
+                state.errorMessage = "无法打开安装链接。请确认本 App 在前台时再点一次。"
             }
         }
     }

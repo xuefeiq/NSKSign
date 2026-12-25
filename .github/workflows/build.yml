@@ -21,7 +21,7 @@ jobs:
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           FILES=$(find Sources -name '*.swift' | sort)
           echo "Xcode: $(xcodebuild -version | head -1)"
-          echo "files: $(echo "$FILES" | wc -l)"
+          echo "swift files: $(echo "$FILES" | wc -l)"
 
           set +e
           xcrun --sdk iphoneos swiftc \
@@ -34,28 +34,19 @@ jobs:
           CODE=$?
           set -e
 
-          ERRS=$(grep -E ": error: " /tmp/tc.log || true)
-          WARNS=$(grep -E ": warning: " /tmp/tc.log || true)
-          NERR=$(echo -n "$ERRS" | grep -c "error:" || true)
-          NWARN=$(echo -n "$WARNS" | grep -c "warning:" || true)
+          N=$(grep -cE "(^|: )(fatal )?error: " /tmp/tc.log || true)
+          echo "error count: $N"
 
-          echo "error count: $NERR  warning count: $NWARN"
-          echo "$ERRS"
+          # 逐条产出 annotation，外部可直接从 check-runs API 读到
+          grep -E "(^|: )(fatal )?error: " /tmp/tc.log | head -50 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
-          # 写进 job summary，方便外部直接读
-          {
-            echo "## error count: $NERR  warning count: $NWARN"
-            echo ""
-            echo '### errors'
-            echo '```'
-            echo "$ERRS"
-            echo '```'
-            echo '### warnings'
-            echo '```'
-            echo "$WARNS" | head -60
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ $CODE -ne 0 ]; then
-            exit 1
+          if [ "$N" -gt 50 ]; then
+            echo "::warning::还有 $((N-50)) 条错误未展开"
           fi
+
+          echo "===== tail ====="
+          tail -40 /tmp/tc.log
+
+          exit $CODE
