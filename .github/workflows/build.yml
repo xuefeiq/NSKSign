@@ -4,6 +4,10 @@ name: Swift 类型检查
 # 不链接 zsign / OpenSSL（那需要先编译第三方库，耗时且易挂），
 # 只做「语法 + 类型」层面的验证，也就是最容易出错的那部分。
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -52,13 +56,11 @@ jobs:
           brew install xcodegen
           # 生成工程但不构建，只验证 spec 能被解析
           xcodegen generate
-          ls -d *.xcodeproj && echo "✅ project.yml 解析通过"
+          ls -d *.xcodeproj && echo "project.yml 解析通过"
 
       - name: ObjC++ 桥接层语法检查
         continue-on-error: true
         run: |
-          # 依赖 OpenSSL 头文件，CI 里没有，预期会失败；
-          # 单独跑一次把错误打出来，方便对照本地环境
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos clang++ -fsyntax-only \
             -target arm64-apple-ios16.0 -isysroot "$SDK" \
