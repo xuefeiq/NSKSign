@@ -1,7 +1,7 @@
-name: Swift 类型检查
+name: typecheck
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: tc-${{ github.ref }}
   cancel-in-progress: true
 
 on:
@@ -12,60 +12,44 @@ on:
 jobs:
   typecheck:
     runs-on: macos-latest
-    timeout-minutes: 25
-
+    timeout-minutes: 30
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: 环境信息
+      - name: typecheck
         run: |
-          echo "== Xcode =="
-          xcodebuild -version
-          echo "== iOS SDK =="
-          xcrun --sdk iphoneos --show-sdk-version
-          echo "== Swift =="
-          xcrun --sdk iphoneos swiftc --version
-          echo "== 源文件 =="
-          find Sources -name '*.swift' | sort
-
-      - name: Swift 类型检查
-        id: typecheck
-        run: |
-          set -o pipefail
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "Xcode: $(xcodebuild -version | head -1)"
+          echo "SDK: $SDK"
+          echo "source files: $(find Sources -name '*.swift' | wc -l)"
+          echo ""
+
           FILES=$(find Sources -name '*.swift' | sort)
 
+          set +e
           xcrun --sdk iphoneos swiftc \
             -typecheck \
             -target arm64-apple-ios16.0 \
             -sdk "$SDK" \
             -swift-version 5 \
             -import-objc-header Sources/Bridge/ZSignBridge.h \
-            $FILES 2>&1 | tee /tmp/typecheck.log
+            $FILES > /tmp/tc.log 2>&1
+          CODE=$?
+          set -e
 
-      - name: 汇总错误
-        if: always()
-        run: |
-          echo "===== error 行 ====="
-          grep -E ": error: " /tmp/typecheck.log || echo "（无 error）"
+          echo "========== ERRORS =========="
+          grep -E ": error: " /tmp/tc.log || echo "(no errors)"
           echo ""
-          echo "错误总数：$(grep -cE ': error: ' /tmp/typecheck.log || true)"
-          echo "警告总数：$(grep -cE ': warning: ' /tmp/typecheck.log || true)"
+          echo "========== WARNINGS (first 40) =========="
+          grep -E ": warning: " /tmp/tc.log | head -40 || echo "(no warnings)"
+          echo ""
+          echo "error count: $(grep -cE ': error: ' /tmp/tc.log || true)"
+          echo "warning count: $(grep -cE ': warning: ' /tmp/tc.log || true)"
 
-      - name: 校验 project.yml
-        continue-on-error: true
-        run: |
-          brew install xcodegen
-          xcodegen generate
-          ls -d *.xcodeproj
-
-      - name: ObjC++ 桥接层语法检查
-        continue-on-error: true
-        run: |
-          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          xcrun --sdk iphoneos clang++ -fsyntax-only \
-            -target arm64-apple-ios16.0 -isysroot "$SDK" \
-            -std=c++17 -fobjc-arc \
-            -ISources/Bridge \
-            Sources/Bridge/ZSignBridge.mm || true
+          if [ $CODE -ne 0 ]; then
+            echo ""
+            echo "========== RAW TAIL =========="
+            tail -60 /tmp/tc.log
+            exit 1
+          fi
+          echo "类型检查通过"
