@@ -40,11 +40,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 环境信息
+      - name: 环境信息 + 装 xcodegen
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          which xcodegen || brew install xcodegen
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            echo "xcodegen 未预装，直接下载 release 二进制（比 brew install 快很多）"
+            curl -fsSL -o /tmp/xcodegen.zip \
+              https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip || true
+            if [ -s /tmp/xcodegen.zip ]; then
+              unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen_dl
+              sudo mkdir -p /usr/local/bin /usr/local/share
+              sudo cp /tmp/xcodegen_dl/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+              [ -d /tmp/xcodegen_dl/xcodegen/share ] && sudo cp -R /tmp/xcodegen_dl/xcodegen/share/* /usr/local/share/ || true
+              sudo chmod +x /usr/local/bin/xcodegen
+            fi
+          fi
+          command -v xcodegen || brew install xcodegen
           xcodegen --version
 
       - name: 编译 OpenSSL + zsign（iOS arm64 静态库）
@@ -53,11 +65,13 @@ jobs:
           ./scripts/build-zsign.sh
 
       - name: 生成 Xcode 工程
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          ls -la NSKSign.xcodeproj/xcshareddata/xcschemes/ || true
 
       - name: xcodebuild（不签名）
         run: |
-          set -o pipefail
+          set +e
           xcodebuild \
             -project NSKSign.xcodeproj \
             -scheme NSKSign \
@@ -66,7 +80,19 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee /tmp/xcodebuild.log | tail -40
+            build > /tmp/xcodebuild.log 2>&1
+          CODE=$?
+          set -e
+          echo "xcodebuild exit=$CODE"
+          tail -40 /tmp/xcodebuild.log
+          if [ $CODE -ne 0 ]; then
+            # 把报错行打成 check-run 注解（匿名也能通过 API 读到），方便不开登录看
+            grep -E "error:|BUILD FAILED|Unable to find|does not contain|not found|xcodebuild:" /tmp/xcodebuild.log \
+              | sort -u | head -80 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+            exit $CODE
+          fi
 
       - name: 打成 unsigned IPA
         run: |
@@ -79,6 +105,10 @@ jobs:
           ls -l NSKSign-unsigned.ipa
           shasum -a 256 NSKSign-unsigned.ipa | tee NSKSign-unsigned.ipa.sha256
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          echo "--- Frameworks? ---"
+          ls -la "$APP/Frameworks" 2>/dev/null || echo "(no Frameworks dir)"
+          echo "--- top files ---"
+          ls "$APP" | head -30
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4

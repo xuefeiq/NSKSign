@@ -18,6 +18,10 @@ targets:
   NSKSign:
     type: application
     platform: iOS
+    # 必须显式生成共享 scheme，否则 CI 里 xcodebuild -scheme NSKSign 会报
+    # "does not contain a scheme named NSKSign"（XcodeGen 默认不生成 scheme）
+    scheme:
+      gatherCoverageData: false
     sources:
       - path: Sources
       - path: Vendor
