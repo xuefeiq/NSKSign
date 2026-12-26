@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 签名配置页（对齐全能签「签名配置」）：
+/// 签名配置页（对齐全能签「签名配置 / 签名日志」）：
 /// App 名 / Bundle ID / 版本 / 签名后立即安装 / 证书 / 立即签名。
+/// 签名成功后停留在完成态：可重新唤起安装、分享 IPA，点「完成」跳到「已签名」。
 struct SignConfigView: View {
     let ipaURL: URL
 
@@ -20,7 +21,6 @@ struct SignConfigView: View {
     /// 标记最近一次完成是本页发起的，避免进入页面时响应旧记录
     @State private var pendingSign = false
     @State private var shareURL: URL?
-    @State private var showDoneAlert = false
     @State private var finishedRecord: SignedRecord?
 
     private var certBinding: Binding<UUID?> {
@@ -48,7 +48,7 @@ struct SignConfigView: View {
                 Toggle("签名后立即安装", isOn: $installAfterSign)
             } footer: {
                 Text(r2.isConfigured
-                     ? "已配置 R2：开启后签名完成会自动上传并唤起系统安装。iOS 不允许静默安装，仍需在系统弹窗确认。"
+                     ? "已配置 R2：开启后签名完成会自动上传并唤起系统安装。iOS 不允许静默安装，仍需在系统弹窗确认；点取消只会关闭弹窗。"
                      : "未配置公网分发：开启后签名完成会打开系统分享。到「设置 → 公网安装（R2）」填好密钥后，可自动上传并一键安装。")
                     .font(.caption)
             }
@@ -78,30 +78,14 @@ struct SignConfigView: View {
                 LabeledContent("大小", value: InboxStore.fileSizeText(ipaURL))
             }
 
-            // 按钮与进度放在同一个 VStack 行内，避免 Form 在两行之间画出
+            // 按钮、进度与完成操作放在同一个 VStack 行内，避免 Form 画出
             // 一条左侧缩进、连不到边的分隔横线。
             Section {
                 VStack(spacing: 12) {
-                    Button {
-                        startSign()
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if state.busy { ProgressView().padding(.trailing, 6) }
-                            Text(state.busy ? "请稍候…" : "立即签名")
-                                .bold()
-                            Spacer()
-                        }
-                    }
-                    .disabled(state.busy || state.selectedCert == nil)
-
-                    if state.busy {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ProgressView(value: state.progress)
-                            Text(state.statusText)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                    if let record = finishedRecord {
+                        doneContent(record)
+                    } else {
+                        signingContent
                     }
                 }
                 .listRowSeparator(.hidden)
@@ -114,14 +98,15 @@ struct SignConfigView: View {
             guard pendingSign, let rec = state.lastSigned else { return }
             pendingSign = false
             finishedRecord = rec
+
+            // 只负责唤起系统安装弹窗，不自动关闭页面：
+            // 用户在弹窗点“取消”会留在本页，点“完成”才跳转已签名。
             if installAfterSign {
                 if r2.isConfigured {
-                    installOnlineAndReturn(rec)
+                    installOnline(rec)
                 } else {
                     shareURL = state.signedIPAURL(rec)
                 }
-            } else {
-                showDoneAlert = true
             }
         }
         .onChange(of: state.errorMessage) { msg in
@@ -135,32 +120,93 @@ struct SignConfigView: View {
                 ShareSheet(urls: [url])
             }
         }
-        .alert("签名完成", isPresented: $showDoneAlert) {
-            if r2.isConfigured, let rec = finishedRecord {
-                Button("立即安装") {
-                    installOnlineAndReturn(rec)
-                }
+    }
+
+    // MARK: - 签名中 / 初始态
+
+    @ViewBuilder
+    private var signingContent: some View {
+        Button {
+            startSign()
+        } label: {
+            HStack {
+                Spacer()
+                if state.busy { ProgressView().padding(.trailing, 6) }
+                Text(state.busy ? "请稍候…" : "立即签名")
+                    .bold()
+                Spacer()
             }
-            Button("分享 IPA") {
-                if let rec = finishedRecord { shareURL = state.signedIPAURL(rec) }
+            .padding(.vertical, 13)
+            .background(Capsule().fill(Color.accentColor))
+            .foregroundColor(.white)
+        }
+        .buttonStyle(.plain)
+        .disabled(state.busy || state.selectedCert == nil)
+
+        if state.busy {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: state.progress)
+                Text(state.statusText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            Button("稍后", role: .cancel) {}
-        } message: {
-            Text(r2.isConfigured
-                 ? "成品已保存到「已签名」页，可上传到 R2 直接安装，也可分享 IPA。"
-                 : "成品已保存到「已签名」页。配置「设置 → 公网安装（R2）」后可一键安装；当前可先分享到「文件」或 AirDrop。")
         }
     }
 
-    /// 上传到 R2 并唤起系统安装；成功唤起后关闭配置页回到资源库。
-    /// 失败时停留在本页，错误由全局弹窗展示，便于重试。
-    private func installOnlineAndReturn(_ rec: SignedRecord) {
-        Task {
-            let opened = await state.publishAndInstall(rec)
-            if opened {
-                await MainActor.run { dismiss() }
+    // MARK: - 完成态（对标全能签：底部“完成”按钮跳已签名）
+
+    @ViewBuilder
+    private func doneContent(_ record: SignedRecord) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            Text("签名成功，成品已保存到「已签名」")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+        }
+
+        if installAfterSign && r2.isConfigured && state.busy {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: state.progress)
+                Text(state.statusText.isEmpty ? "正在准备安装…" : state.statusText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
+
+        if r2.isConfigured {
+            WYActionButton(
+                title: state.busy ? "正在处理…" : "重新唤起安装",
+                systemImage: "icloud.and.arrow.down",
+                prominent: false
+            ) {
+                installOnline(record)
+            }
+            .disabled(state.busy)
+        }
+
+        WYActionButton(title: "分享 IPA", systemImage: "square.and.arrow.up", prominent: false) {
+            shareURL = state.signedIPAURL(record)
+        }
+
+        WYActionButton(title: "完成", systemImage: nil, prominent: true) {
+            finish()
+        }
+    }
+
+    // MARK: - 动作
+
+    /// 上传到 R2 并唤起系统安装弹窗；不关闭当前页，取消/安装后都由用户手动点完成。
+    private func installOnline(_ rec: SignedRecord) {
+        Task {
+            _ = await state.publishAndInstall(rec)
+        }
+    }
+
+    /// 关闭签名页并切到「已签名」Tab。
+    private func finish() {
+        state.selectedTab = 1
+        dismiss()
     }
 
     private func loadMeta() {
@@ -178,11 +224,40 @@ struct SignConfigView: View {
     private func startSign() {
         guard let cert = state.selectedCert else { return }
         pendingSign = true
+        finishedRecord = nil
         state.sign(
             ipa: ipaURL,
             cert: cert,
             bundleIDOverride: bundleID.trimmingCharacters(in: .whitespaces).isEmpty ? nil : bundleID,
             displayName: displayName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : displayName
         )
+    }
+}
+
+/// 完成态使用的全宽胶囊按钮（主按钮蓝底白字，次按钮浅灰底）。
+private struct WYActionButton: View {
+    let title: String
+    var systemImage: String? = nil
+    var prominent: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                }
+                Text(title).bold()
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .background(
+                Capsule().fill(
+                    prominent ? Color.accentColor : Color(.secondarySystemFill)
+                )
+            )
+            .foregroundColor(prominent ? .white : .primary)
+        }
+        .buttonStyle(.plain)
     }
 }
