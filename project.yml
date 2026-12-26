@@ -29,13 +29,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nsksign.app
+        # 产物/可执行文件名（避开与全能签 NSKSign.app 同名）；桌面显示名仍是无忧签
+        PRODUCT_NAME: WYSign
         # Swift 访问 ObjC 门面（ZSignBridge）的桥接头
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/Bridge/NSKSign-Bridging-Header.h"
         # 应用图标（Assets.xcassets/AppIcon.appiconset，由 scripts/gen_appicon.py 生成）
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        # 桌面显示名：中文名「无忧签」（工程/包名/Bundle ID 仍用 NSKSign，不用改）
         INFOPLIST_KEY_CFBundleDisplayName: 无忧签
         INFOPLIST_KEY_UIRequiredDeviceCapabilities: arm64
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -61,6 +62,7 @@ targets:
       path: Sources/App/Info.plist
       properties:
         CFBundleDisplayName: 无忧签
+        CFBundleName: WYSign
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}

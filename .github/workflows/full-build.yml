@@ -90,7 +90,7 @@ jobs:
           tail -40 /tmp/xcodebuild.log
           if [ $CODE -ne 0 ]; then
             # 把报错行打成 check-run 注解（匿名也能通过 API 读到），方便不开登录看
-            grep -E "error:|BUILD FAILED|Unable to find|does not contain|not found|xcodebuild:|Undefined symbols|undefined|ld: |symbol\\(s\\)|duplicate symbol|library not found|framework not found|\"[^\"]+\", referenced from" /tmp/xcodebuild.log \
+            grep -E "error:|BUILD FAILED|Unable to find|does not contain|not found|xcodebuild:|Undefined symbols|undefined|ld: |symbol\(s\)|duplicate symbol|library not found|framework not found|\"[^\"]+\", referenced from" /tmp/xcodebuild.log \
               | sort -u | head -80 | while IFS= read -r line; do
                 echo "::error::$line"
               done
@@ -99,18 +99,18 @@ jobs:
 
       - name: 打成 unsigned IPA
         run: |
-          APP="$(find build/DerivedData/Build/Products -maxdepth 3 -name 'NSKSign.app' -type d | head -1)"
+          APP="$(find build/DerivedData/Build/Products -maxdepth 3 -name '*.app' -type d | head -1)"
           echo "APP=$APP"
           test -d "$APP"
           rm -rf out Payload && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          ( cd out && zip -qry ../NSKSign-unsigned.ipa Payload )
-          ls -l NSKSign-unsigned.ipa
-          shasum -a 256 NSKSign-unsigned.ipa | tee NSKSign-unsigned.ipa.sha256
+          ( cd out && zip -qry ../WYSign-unsigned.ipa Payload )
+          ls -l WYSign-unsigned.ipa
+          shasum -a 256 WYSign-unsigned.ipa | tee WYSign-unsigned.ipa.sha256
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
-          echo "--- icon / assets ---"
-          ls -la "$APP" | grep -Ei 'AppIcon|Assets.car' || echo "(!! no AppIcon/Assets.car)"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$APP/Info.plist" 2>/dev/null | head -20 || true
+          echo "--- app dir / icon ---"
+          basename "$APP"
+          ls -la "$APP" | grep -Ei 'AppIcon|Assets.car|WYSign' || true
           echo "--- Frameworks? ---"
           ls -la "$APP/Frameworks" 2>/dev/null || echo "(no Frameworks dir)"
           echo "--- top files ---"
@@ -119,17 +119,17 @@ jobs:
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NSKSign-unsigned-ipa-${{ matrix.tag_suffix }}
+          name: WYSign-unsigned-ipa-${{ matrix.tag_suffix }}
           path: |
-            NSKSign-unsigned.ipa
-            NSKSign-unsigned.ipa.sha256
+            WYSign-unsigned.ipa
+            WYSign-unsigned.ipa.sha256
 
       - name: 发布到 Release（公开可下载）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="nsksign-app-build-${{ github.run_number }}-${{ matrix.tag_suffix }}"
-          gh release create "$TAG" NSKSign-unsigned.ipa NSKSign-unsigned.ipa.sha256 \
-            --title "NSKSign unsigned app build ${{ github.run_number }} (${{ matrix.tag_suffix }})" \
-            --notes "CI 构建的未签名 NSKSign.app（commit ${{ github.sha }}）。用 tools/sign_ipa.py + 企业证书签名后 OTA 安装。" \
+          TAG="wysign-app-build-${{ github.run_number }}-${{ matrix.tag_suffix }}"
+          gh release create "$TAG" WYSign-unsigned.ipa WYSign-unsigned.ipa.sha256 \
+            --title "WYSign unsigned app build ${{ github.run_number }} (${{ matrix.tag_suffix }})" \
+            --notes "CI 构建的未签名 WYSign.app（commit ${{ github.sha }}）。用 tools/sign_ipa.py + 企业证书签名后 OTA 安装。" \
             --latest=false
