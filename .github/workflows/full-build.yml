@@ -1,0 +1,87 @@
+name: full-build
+
+# 云 Mac 完整构建：编 OpenSSL + zsign → xcodegen → xcodebuild（不签名的 .app）
+# → 打成 unsigned IPA → 传 artifact，并发布到 GitHub Release（公开可下载）。
+# 之后 Windows 端用 tools/sign_ipa.py + 企业证书签名、OTA 装到真机。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'scripts/**'
+      - 'project.yml'
+      - '.github/workflows/full-build.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: full-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          which xcodegen || brew install xcodegen
+          xcodegen --version
+
+      - name: 编译 OpenSSL + zsign（iOS arm64 静态库）
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-zsign.sh
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: xcodebuild（不签名）
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project NSKSign.xcodeproj \
+            -scheme NSKSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee /tmp/xcodebuild.log | tail -40
+
+      - name: 打成 unsigned IPA
+        run: |
+          APP="$(find build/DerivedData/Build/Products -maxdepth 3 -name 'NSKSign.app' -type d | head -1)"
+          echo "APP=$APP"
+          test -d "$APP"
+          rm -rf out Payload && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          ( cd out && zip -qry ../NSKSign-unsigned.ipa Payload )
+          ls -l NSKSign-unsigned.ipa
+          shasum -a 256 NSKSign-unsigned.ipa | tee NSKSign-unsigned.ipa.sha256
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NSKSign-unsigned-ipa
+          path: |
+            NSKSign-unsigned.ipa
+            NSKSign-unsigned.ipa.sha256
+
+      - name: 发布到 Release（公开可下载）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="nsksign-app-build-${{ github.run_number }}"
+          gh release create "$TAG" NSKSign-unsigned.ipa NSKSign-unsigned.ipa.sha256 \
+            --title "NSKSign unsigned app build ${{ github.run_number }}" \
+            --notes "CI 构建的未签名 NSKSign.app（commit ${{ github.sha }}）。用 tools/sign_ipa.py + 企业证书签名后 OTA 安装。" \
+            --latest=false

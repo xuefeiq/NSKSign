@@ -1,9 +1,18 @@
 #!/bin/bash
 # 在 macOS 上交叉编译 zsign + OpenSSL 为 iOS 静态库
 # 用法： ./scripts/build-zsign.sh
-# 产物： Vendor/libzsign.a  Vendor/include/*.h  Vendor/openssl/
+# 产物： Vendor/libzsign.a  Vendor/include/zsign/*.h  Vendor/openssl/
 #
 # 预估耗时（M1 4核）：OpenSSL 5-10 分钟，zsign 1-2 分钟
+#
+# 注意（第三轮核对后修正）：
+#   1. zsign 源码里除了 C++（src/*.cpp + src/common/*.cpp）还依赖
+#      src/third-party/minizip/*.c 与 src/third-party/zlib/*.c，
+#      原脚本只编 *.cpp → 链接时 zip/unzip/inflate 全部未定义。
+#   2. zsign 没有 zsign.h 这个头文件：真实接口在 src/openssl.h（ZSignAsset）
+#      与 src/bundle.h（ZBundle），且它们 include "common.h"/"json.h"。
+#      所以把 src/*.h 与 src/common/*.h 平铺复制到 Vendor/include/zsign/，
+#      zsig_wrapper.cpp 里 #include "bundle.h" / "openssl.h" 即可。
 
 set -euo pipefail
 
@@ -22,7 +31,7 @@ echo "  min iOS:$MIN_IOS"
 echo "  CPU:    $NCPU"
 echo ""
 
-mkdir -p "$BUILD" "$VENDOR/include" "$VENDOR/openssl/lib"
+mkdir -p "$BUILD" "$VENDOR/include/zsign" "$VENDOR/openssl/lib"
 
 # ----------------------------------------------------------------
 # 1. OpenSSL
@@ -71,37 +80,59 @@ fi
 
 echo ""
 echo "==> zsign 真实接口声明（用于核对 Sources/Bridge/zsig_wrapper.cpp）"
-grep -rnE "bool[[:space:]]+Init\(|bool[[:space:]]+SignFolder\(|class[[:space:]]+ZSignAsset" "$SRC" | head -20 || true
+grep -rnE "bool[[:space:]]+Init\(|SignFolder\(" "$SRC"/openssl.h "$SRC"/bundle.h | head -10 || true
 echo ""
 
 # ----------------------------------------------------------------
-# 3. 编译 zsign + 包装层
+# 3. 编译 zsign + minizip/zlib + 包装层
 # ----------------------------------------------------------------
- echo "==> 3/4 编译 zsign"
+echo "==> 3/4 编译 zsign"
+rm -rf "$BUILD/obj"
 mkdir -p "$BUILD/obj"
 
 CPPFLAGS=(
   -std=c++17 -O2 -fPIC
   -arch arm64 -target "arm64-apple-ios$MIN_IOS" -isysroot "$SDK"
   -I"$SRC" -I"$SRC/common"
+  -I"$SRC/third-party/minizip" -I"$SRC/third-party/zlib"
   -I"$VENDOR/openssl/include"
+)
+CFLAGS=(
+  -O2 -fPIC
+  -arch arm64 -target "arm64-apple-ios$MIN_IOS" -isysroot "$SDK"
+  -DHAVE_UNISTD_H=1
+  -I"$SRC/third-party/minizip" -I"$SRC/third-party/zlib"
 )
 
 OBJS=()
+
+# 3.1 zsign C++（跳过带 main() 的 zsign.cpp，避免和 App 的 main 冲突）
 while IFS= read -r f; do
-  # 带 main() 的文件会造成符号冲突，剔除
   if grep -qE "^[[:space:]]*int[[:space:]]+main[[:space:]]*\(" "$f"; then
-    echo "  skip (has main): ${f#$ROOT/}"
+    echo "  skip (has main): ${f#$BUILD/zsign/}"
     continue
   fi
   base="$(echo "${f#$SRC/}" | tr '/.' '__')"
   o="$BUILD/obj/$base.o"
-  echo "  cc ${f#$ROOT/}"
+  echo "  cxx ${f#$BUILD/zsign/}"
   xcrun --sdk iphoneos clang++ "${CPPFLAGS[@]}" -c "$f" -o "$o"
   OBJS+=("$o")
-done < <(find "$SRC" -name '*.cpp' | sort)
+done < <(find "$SRC" -name '*.cpp' ! -path '*/third-party/*' | sort)
 
-echo "  cc Sources/Bridge/zsig_wrapper.cpp"
+# 3.2 minizip + zlib 的 C 源码（iowin32.c 是 Windows 专用；gz* 用不到）
+while IFS= read -r f; do
+  case "$f" in
+    */iowin32.c|*/mztools.c|*/gzclose.c|*/gzlib.c|*/gzread.c|*/gzwrite.c) continue ;;
+  esac
+  base="$(echo "${f#$SRC/}" | tr '/.' '__')"
+  o="$BUILD/obj/$base.o"
+  echo "  cc  ${f#$BUILD/zsign/}"
+  xcrun --sdk iphoneos clang "${CFLAGS[@]}" -c "$f" -o "$o"
+  OBJS+=("$o")
+done < <(find "$SRC/third-party/minizip" "$SRC/third-party/zlib" -name '*.c' | sort)
+
+# 3.3 包装层（纯 C 接口，内部调 ZSignAsset / ZBundle）
+echo "  cxx Sources/Bridge/zsig_wrapper.cpp"
 xcrun --sdk iphoneos clang++ "${CPPFLAGS[@]}" \
   -I"$ROOT/Sources/Bridge" \
   -c "$ROOT/Sources/Bridge/zsig_wrapper.cpp" \
@@ -109,22 +140,24 @@ xcrun --sdk iphoneos clang++ "${CPPFLAGS[@]}" \
 OBJS+=("$BUILD/obj/zsig_wrapper.o")
 
 # ----------------------------------------------------------------
-# 4. 合成静态库
+# 4. 合成静态库 + 导出头文件
 # ----------------------------------------------------------------
- echo "==> 4/4 合成 libzsign.a"
+echo "==> 4/4 合成 libzsign.a"
 rm -f "$VENDOR/libzsign.a"
 xcrun --sdk iphoneos libtool -static -o "$VENDOR/libzsign.a" \
   "${OBJS[@]}" \
   "$VENDOR/openssl/lib/libssl.a" \
   "$VENDOR/openssl/lib/libcrypto.a"
 
-# 头文件
-cp "$ROOT/Sources/Bridge/zsig_wrapper.h" "$VENDOR/include/"
-for h in zsign.hpp zsign.h; do
-  if [ -f "$SRC/$h" ]; then cp "$SRC/$h" "$VENDOR/include/"; fi
-done
+# 头文件：zsign 的 src/*.h + src/common/*.h 平铺进 Vendor/include/zsign/
+# （bundle.h → common.h / json.h 是同目录引用；不与 OpenSSL 的 sha.h 混放，避免同名冲突）
+rm -f "$VENDOR/include/zsign.hpp" "$VENDOR/include/zsign.h"
+mkdir -p "$VENDOR/include/zsign"
+cp "$SRC"/*.h "$VENDOR/include/zsign/"
+cp "$SRC"/common/*.h "$VENDOR/include/zsign/"
+cp "$ROOT/Sources/Bridge/zsig_wrapper.h" "$VENDOR/include/zsign/"
 
- echo ""
+echo ""
 echo "完成："
 echo "  $VENDOR/libzsign.a  ($(du -h "$VENDOR/libzsign.a" | cut -f1))"
 echo ""

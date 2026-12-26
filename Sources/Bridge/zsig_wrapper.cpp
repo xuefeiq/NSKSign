@@ -2,9 +2,15 @@
 //  zsig_wrapper.cpp
 //  NSKSign
 //
-//  把 zsign 的 C++ 接口包成纯 C。
-//  注意：这里的 Init / SignFolder 参数顺序以 Vendor/zsign/src/zsign.h 为准，
-//  首次编译后若报参数不匹配，优先看头文件而不是改这里。
+//  把 zsign 的 C++ 接口包成纯 C，供 Swift / ObjC++ 调用。
+//
+//  API 以 Vendored zsign 源码为准（third_party/zsign-master，即 zhlynn/zsign）：
+//    - 没有 zsign.h；需要 include "openssl.h"（ZSignAsset）与 "bundle.h"（ZBundle）
+//    - ZSignAsset::Init(certFile, pKeyFile, provFile, entitleFile, password,
+//                       bAdhoc, bSHA256Only, bSingleBinary)
+//    - ZBundle::SignFolder(pSignAsset, folder, bundleId, bundleVersion, displayName,
+//                          arrInjectDylibs, arrRemoveDylibNames,
+//                          bForce, bWeakInject, bEnableCache, bRemoveProvision)
 //
 
 #include "zsig_wrapper.h"
@@ -12,8 +18,10 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
-#include "zsign.h"
+#include "bundle.h"
+#include "openssl.h"
 
 namespace {
 
@@ -37,7 +45,8 @@ int zsig_sign_folder(const char *appPath,
                      const char *p12Path,
                      const char *p12Password,
                      const char *provisionPath,
-                     const char *entitlementsPath) {
+                     const char *entitlementsPath,
+                     const char *bundleId) {
     clearError();
 
     if (appPath == nullptr || p12Path == nullptr || provisionPath == nullptr) {
@@ -45,21 +54,50 @@ int zsig_sign_folder(const char *appPath,
         return 0;
     }
 
-    ZSignAsset asset;
     const std::string password = (p12Password != nullptr) ? p12Password : "";
-    const std::string provPath = provisionPath;
-    const std::string certPath = p12Path;
+    const std::string entPath = (entitlementsPath != nullptr) ? entitlementsPath : "";
+    const std::string newBundleId = (bundleId != nullptr) ? bundleId : "";
 
-    // 只加载证书与描述文件，不直接签
-    if (!asset.Init(certPath, password, provPath)) {
+    ZSignAsset asset;
+    // p12 作为私钥/PKCS12 文件传入（strPKeyFile）；strCertFile 传空，
+    // Init 会自己从 p12 或描述文件的 DeveloperCertificates 里取配对证书。
+    // bAdhoc=false、bSHA256Only=false（同时写 SHA1 主 CD + SHA256 备用 CD）、
+    // bSingleBinary=false（整个 .app 目录，含 PlugIns/Frameworks）。
+    if (!asset.Init("",
+                    p12Path,
+                    provisionPath,
+                    entPath,
+                    password,
+                    false,
+                    false,
+                    false)) {
         setError("加载证书或描述文件失败（密码错误 / 证书与描述文件不匹配）");
         return 0;
     }
 
-    const std::string appDir = appPath;
-    const std::string entPath = (entitlementsPath != nullptr) ? entitlementsPath : "";
+    ZBundle bundle;
+    const std::vector<std::string> noInject;
+    const std::vector<std::string> noRemove;
 
-    if (!asset.SignFolder(appDir, entPath)) {
+    // 参数顺序（必须与 bundle.h 一致）：
+    //   SignFolder(pSignAsset, strFolder, strBundleId, strBundleVersion, strDisplayName,
+    //              arrDylibFiles, arrRemoveDylibNames, bForce, bWeakInject,
+    //              bEnableCache, bRemoveProvision)
+    // bForce=true：即便包里还有旧签名也强制重签；
+    // bEnableCache=false：不写 ./.zsign_cache（iOS 沙盒当前目录不可写）；
+    // bRemoveProvision=false：保留 embedded.mobileprovision。
+    const bool ok = bundle.SignFolder(&asset,
+                                      appPath,
+                                      newBundleId,
+                                      "",
+                                      "",
+                                      noInject,
+                                      noRemove,
+                                      true,
+                                      false,
+                                      false,
+                                      false);
+    if (!ok) {
         setError("zsign 签名过程失败（常见原因：二进制被加固 / 架构不支持 / 缺少 dylib）");
         return 0;
     }

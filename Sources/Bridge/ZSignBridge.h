@@ -21,11 +21,14 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSDictionary<NSString *, id> *)certificateInfoFromDER:(NSData *)der;
 
 /// 对解包后的 .app 目录签名（原地修改）。
+/// bundleID 传 nil 表示保持包内原 Bundle ID；非 nil 时 zsign 会把它写进主 App
+/// 并同步改写 PlugIns/*.appex 的 Bundle ID 前缀。
 + (BOOL)signAppAtPath:(NSString *)appPath
               p12Path:(NSString *)p12Path
           p12Password:(NSString *)p12Password
         provisionPath:(NSString *)provisionPath
      entitlementsPath:(NSString *)entitlementsPath
+             bundleID:(nullable NSString *)bundleID
                 error:(NSError **)error;
 
 @end
