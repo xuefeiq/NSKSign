@@ -6,6 +6,7 @@ struct SignConfigView: View {
     let ipaURL: URL
 
     @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var r2 = R2ConfigStore.shared
 
     @State private var displayName = ""
@@ -77,28 +78,33 @@ struct SignConfigView: View {
                 LabeledContent("大小", value: InboxStore.fileSizeText(ipaURL))
             }
 
+            // 按钮与进度放在同一个 VStack 行内，避免 Form 在两行之间画出
+            // 一条左侧缩进、连不到边的分隔横线。
             Section {
-                Button {
-                    startSign()
-                } label: {
-                    HStack {
-                        Spacer()
-                        if state.busy { ProgressView().padding(.trailing, 6) }
-                        Text(state.busy ? "请稍候…" : "立即签名")
-                            .bold()
-                        Spacer()
+                VStack(spacing: 12) {
+                    Button {
+                        startSign()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if state.busy { ProgressView().padding(.trailing, 6) }
+                            Text(state.busy ? "请稍候…" : "立即签名")
+                                .bold()
+                            Spacer()
+                        }
                     }
-                }
-                .disabled(state.busy || state.selectedCert == nil)
+                    .disabled(state.busy || state.selectedCert == nil)
 
-                if state.busy {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ProgressView(value: state.progress)
-                        Text(state.statusText)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    if state.busy {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ProgressView(value: state.progress)
+                            Text(state.statusText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
+                .listRowSeparator(.hidden)
             }
         }
         .navigationTitle("签名配置")
@@ -110,7 +116,7 @@ struct SignConfigView: View {
             finishedRecord = rec
             if installAfterSign {
                 if r2.isConfigured {
-                    Task { await state.publishAndInstall(rec) }
+                    installOnlineAndReturn(rec)
                 } else {
                     shareURL = state.signedIPAURL(rec)
                 }
@@ -132,7 +138,7 @@ struct SignConfigView: View {
         .alert("签名完成", isPresented: $showDoneAlert) {
             if r2.isConfigured, let rec = finishedRecord {
                 Button("立即安装") {
-                    Task { await state.publishAndInstall(rec) }
+                    installOnlineAndReturn(rec)
                 }
             }
             Button("分享 IPA") {
@@ -143,6 +149,17 @@ struct SignConfigView: View {
             Text(r2.isConfigured
                  ? "成品已保存到「已签名」页，可上传到 R2 直接安装，也可分享 IPA。"
                  : "成品已保存到「已签名」页。配置「设置 → 公网安装（R2）」后可一键安装；当前可先分享到「文件」或 AirDrop。")
+        }
+    }
+
+    /// 上传到 R2 并唤起系统安装；成功唤起后关闭配置页回到资源库。
+    /// 失败时停留在本页，错误由全局弹窗展示，便于重试。
+    private func installOnlineAndReturn(_ rec: SignedRecord) {
+        Task {
+            let opened = await state.publishAndInstall(rec)
+            if opened {
+                await MainActor.run { dismiss() }
+            }
         }
     }
 
