@@ -183,9 +183,10 @@ enum InboxImportError: LocalizedError {
             msg += "它可能还在 iCloud / 微信云端没有下载到本机，或已被移动、删除。"
             msg += "请先在「文件」App（或微信聊天里）点开该文件，等它下载完成后再选；"
             msg += "也可以直接在微信里点文件 → 右上角「…」→「用其他应用打开」→ 选无忧签，或把文件放进「文件」App 的 我的 iPhone/无忧签/Inbox 后从列表点选。"
+            msg += "\n\n源路径：\(src.path)"
             if let underlying {
                 let ns = underlying as NSError
-                msg += "\n\n诊断：\(ns.domain) \(ns.code) \(ns.localizedDescription)"
+                msg += "\n诊断：\(ns.domain) \(ns.code) \(ns.localizedDescription)"
             }
             return msg
 

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// 2. 部分 iOS 版本对 allowedContentTypes 匹配严格，ipa / p12 / mobileprovision 会被置灰。
 /// 这里只传根类型 `.item`（public.item）——除文件夹外任何文件都不会被过滤置灰。
 /// 选完后系统（asCopy: true）把文件拷给 App，我们再复制进 Documents/Inbox 永久目录。
-/// 复制在后台线程执行（文件提供程序 / iCloud 下载可能耗时），并通过 onImporting 通知 UI 显示进度。
+/// 注意：asCopy:true 的临时副本必须在 didPickDocumentsAt 返回前同步消费完毕。
 enum DocumentPicker {
 
     static func present(onImporting: (() -> Void)? = nil,
@@ -97,23 +97,20 @@ final class PickerDelegateHolder: NSObject, UIDocumentPickerDelegate {
             return
         }
 
-        // 先在主线程拿到安全作用域；复制可能涉及文件提供程序下载，放后台执行。
+        // 关键：asCopy: true 时，系统给的是临时副本，只保证在本次回调返回前有效。
+        // 一旦 didPickDocumentsAt 返回，系统会清理临时文件，后台线程再去读就会报
+        // “NSCocoaErrorDomain 4: The file ... doesn't exist”。
+        // 因此必须在当前回调里同步把文件复制进 Inbox，完成后再让回调返回。
+        onImporting?()
         let accessed = src.startAccessingSecurityScopedResource()
-        DispatchQueue.main.async { [onImporting] in onImporting?() }
+        defer { if accessed { src.stopAccessingSecurityScopedResource() } }
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            defer { if accessed { src.stopAccessingSecurityScopedResource() } }
-            do {
-                let dest = try InboxStore.copyIntoInbox(src)
-                DispatchQueue.main.async {
-                    self?.finish(.success(dest))
-                }
-            } catch {
-                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                DispatchQueue.main.async {
-                    self?.finish(.failure(DocumentPicker.PickerError.copyFailed(message)))
-                }
-            }
+        do {
+            let dest = try InboxStore.copyIntoInbox(src)
+            finish(.success(dest))
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            finish(.failure(DocumentPicker.PickerError.copyFailed(message)))
         }
     }
 
