@@ -87,7 +87,7 @@ jobs:
           tail -40 /tmp/xcodebuild.log
           if [ $CODE -ne 0 ]; then
             # 把报错行打成 check-run 注解（匿名也能通过 API 读到），方便不开登录看
-            grep -E "error:|BUILD FAILED|Unable to find|does not contain|not found|xcodebuild:" /tmp/xcodebuild.log \
+            grep -E "error:|BUILD FAILED|Unable to find|does not contain|not found|xcodebuild:|Undefined symbols|undefined|ld: |symbol\\(s\\)|duplicate symbol|library not found|framework not found|\"[^\"]+\", referenced from" /tmp/xcodebuild.log \
               | sort -u | head -80 | while IFS= read -r line; do
                 echo "::error::$line"
               done

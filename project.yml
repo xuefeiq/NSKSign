@@ -40,6 +40,8 @@ targets:
         OTHER_LDFLAGS:
           - "-force_load"
           - "$(SRCROOT)/Vendor/libzsign.a"
+          # zsign 的 bundle.cpp 用到 iconv（iOS 上在独立库 libiconv 里）
+          - "-liconv"
         HEADER_SEARCH_PATHS:
           - "$(SRCROOT)/Vendor/include/zsign"
           - "$(SRCROOT)/Vendor/include"
