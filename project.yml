@@ -76,3 +76,22 @@ targets:
         LSApplicationQueriesSchemes:
           - itms-services
           - itms-apps
+        # 声明 .ipa / .mobileprovision 的 UTI，否则“文件”选择器可能把 ipa 置灰
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.apple.itunes.ipa
+            UTTypeDescription: iOS App Package
+            UTTypeConformsTo:
+              - public.zip-archive
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - ipa
+              public.mime-type:
+                - application/octet-stream
+          - UTTypeIdentifier: com.apple.mobileprovision
+            UTTypeDescription: iOS Provisioning Profile
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - mobileprovision

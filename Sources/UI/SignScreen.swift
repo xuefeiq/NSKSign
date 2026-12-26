@@ -86,7 +86,7 @@ struct SignScreen: View {
             .navigationTitle("签名")
             .fileImporter(
                 isPresented: $showPicker,
-                allowedContentTypes: [.data, .archive],
+                allowedContentTypes: PickerTypes.ipa,
                 allowsMultipleSelection: false
             ) { result in
                 switch result {

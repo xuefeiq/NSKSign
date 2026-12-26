@@ -129,10 +129,10 @@ struct ImportCertSheet: View {
                     Button("取消") { dismiss() }
                 }
             }
-            .fileImporter(isPresented: $pickingP12, allowedContentTypes: [.data]) { r in
+            .fileImporter(isPresented: $pickingP12, allowedContentTypes: PickerTypes.p12) { r in
                 if case .success(let u) = r { _ = u.startAccessingSecurityScopedResource(); p12URL = u }
             }
-            .fileImporter(isPresented: $pickingProfile, allowedContentTypes: [.data]) { r in
+            .fileImporter(isPresented: $pickingProfile, allowedContentTypes: PickerTypes.provision) { r in
                 if case .success(let u) = r { _ = u.startAccessingSecurityScopedResource(); profileURL = u }
             }
         }
