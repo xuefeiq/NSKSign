@@ -1,6 +1,6 @@
 name: typecheck
 
-# ci-trigger: 2026-12-26 重跑（上一轮 runner 未分配）
+# macos-13 是 Intel 池，容量比 arm64 宽松；arm64 经常排不上队被取消
 
 concurrency:
   group: tc-${{ github.ref }}
@@ -13,7 +13,7 @@ on:
 
 jobs:
   typecheck:
-    runs-on: macos-latest
+    runs-on: macos-13
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -38,18 +38,16 @@ jobs:
 
           N=$(grep -cE "(^|: )(fatal )?error: " /tmp/tc.log || true)
           echo "error count: $N"
-
           grep -E "(^|: )(fatal )?error: " /tmp/tc.log | head -50 | while IFS= read -r line; do
             echo "::error::$line"
           done
 
           W=$(grep -cE "(^|: )warning: " /tmp/tc.log || true)
           echo "warning count: $W"
-          grep -E "(^|: )warning: " /tmp/tc.log | head -20 | while IFS= read -r line; do
+          grep -E "(^|: )warning: " /tmp/tc.log | head -15 | while IFS= read -r line; do
             echo "::warning::$line"
           done
 
           echo "===== tail ====="
-          tail -40 /tmp/tc.log
-
+          tail -30 /tmp/tc.log
           exit $CODE
