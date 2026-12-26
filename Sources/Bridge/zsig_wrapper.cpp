@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <openssl/err.h>
+#include <openssl/provider.h>
 
 #include "bundle.h"
 #include "openssl.h"
@@ -66,6 +67,12 @@ int zsig_sign_folder(const char *appPath,
     // bAdhoc=false、bSHA256Only=false（同时写 SHA1 主 CD + SHA256 备用 CD）、
     // bSingleBinary=false（整个 .app 目录，含 PlugIns/Frameworks）。
     ERR_clear_error();
+    // 显式加载 default + legacy provider；legacy 提供 RC2-40 等旧 p12 算法（STATIC_LEGACY 内建）
+    void *provDef = OSSL_PROVIDER_load(nullptr, "default");
+    void *provLeg = OSSL_PROVIDER_load(nullptr, "legacy");
+    std::string provStatus = std::string("default=") + (provDef ? "ok" : "null") +
+                             ", legacy=" + (provLeg ? "ok" : "null");
+    ERR_clear_error();  // 清掉 provider 探测产生的错误，避免混进后续真实错误
     if (!asset.Init("",
                     p12Path,
                     provisionPath,
@@ -74,15 +81,15 @@ int zsig_sign_folder(const char *appPath,
                     false,
                     false,
                     false)) {
-        std::string detail;
+        std::string detail = provStatus + " | ";
         unsigned long e = 0;
         while ((e = ERR_get_error()) != 0) {
             char buf[256] = {0};
             ERR_error_string_n(e, buf, sizeof(buf));
-            if (!detail.empty()) detail += "; ";
+            if (detail.size() > provStatus.size() + 3) detail += "; ";
             detail += buf;
         }
-        if (detail.empty()) detail = "无 OpenSSL 错误详情（请检查描述文件是否有效）";
+        if (detail == provStatus + " | ") detail += "无 OpenSSL 错误详情（请检查描述文件是否有效）";
         setError("加载证书或描述文件失败 [详情: " + detail + "]");
         return 0;
     }

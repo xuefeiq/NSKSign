@@ -53,9 +53,10 @@ else
   # ios64-xcrun 是 OpenSSL 3.x 自带的 iOS arm64 交叉编译目标
   # 注意：不能加 no-legacy！很多共享企业证书 p12 的证书袋用 RC2-40 (PBE-SHA1-RC2-40) 加密，
   # RC2 属于 legacy provider；缺了它 zsign PKCS12_parse 会解不开证书，报「密码错误/不匹配」。
-  # no-shared 下 legacy provider 内建进 libcrypto.a，稍后合成 libzsign.a 由 -force_load 链入 App。
+  # 必须同时加 no-module：OpenSSL 3 默认把 legacy 编成独立 legacy.dylib 插件（不会打进 App），
+  # 只有 no-module 才会让 legacy 以 STATIC_LEGACY 内建进 libcrypto.a。
   ./Configure ios64-xcrun \
-      no-shared no-tests no-asm enable-legacy \
+      no-shared no-module no-tests no-asm enable-legacy \
       --prefix="$VENDOR/openssl" \
       --openssldir="$VENDOR/openssl" \
       -mios-version-min="$MIN_IOS"
