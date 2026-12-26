@@ -42,7 +42,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
         certsRoot = docs.appendingPathComponent("Certs", isDirectory: true)
         signedRoot = docs.appendingPathComponent("Signed", isDirectory: true)
-        workRoot = fm.temporaryDirectory.appendingPathComponent("NSKWork", isDirectory: true)
+        workRoot = fm.temporaryDirectory.appendingPathComponent("WYSignWork", isDirectory: true)
 
         certStore = CertStore(root: certsRoot)
         signedStore = SignedStore(root: signedRoot)

@@ -59,7 +59,7 @@ struct AppleIDCertProvider: CertProvider {
         let profile = try MobileProvisionParser.parse(data: profileData)
         let p12 = try RSASigner.packageP12(keyPair: keyPair,
                                           certificateDER: certDER,
-                                          password: "nsk")
+                                          password: "wysign")
 
         var bundle = CertBundle()
         bundle.kind = isPaidAccount ? .appleIDPaid : .appleIDFree
@@ -70,7 +70,7 @@ struct AppleIDCertProvider: CertProvider {
         bundle.expireAt = profile.expirationDate
         bundle.provisionedDevices = profile.provisionedDevices
         bundle.entitlements = profile.entitlements
-        bundle.p12Password = "nsk"
+        bundle.p12Password = "wysign"
 
         // p12 / profile 由调用方负责落盘（这里只返回内存态）
         bundle.p12FileName = "appleid.p12"
@@ -105,17 +105,20 @@ struct AppleDeveloperAPI {
     }
 
     func registerDevice(udid: String, name: String) async throws -> String {
-        _ = (udid, name)
+        _ = udid
+        _ = name
         throw CertError.notImplemented("注册设备")
     }
 
     func ensureAppID(bundleID: String, name: String) async throws -> String {
-        _ = (bundleID, name)
+        _ = bundleID
+        _ = name
         throw CertError.notImplemented("创建 AppID")
     }
 
     func downloadProfile(appIDID: String, deviceIDs: [String]) async throws -> Data {
-        _ = (appIDID, deviceIDs)
+        _ = appIDID
+        _ = deviceIDs
         throw CertError.notImplemented("下载描述文件")
     }
 }
@@ -128,12 +131,15 @@ enum RSASigner {
     }
 
     static func makeCSR(keyPair: KeyPair, commonName: String) throws -> String {
-        _ = (keyPair, commonName)
+        _ = keyPair
+        _ = commonName
         throw CertError.notImplemented("生成 CSR")
     }
 
     static func packageP12(keyPair: KeyPair, certificateDER: Data, password: String) throws -> Data {
-        _ = (keyPair, certificateDER, password)
+        _ = keyPair
+        _ = certificateDER
+        _ = password
         throw CertError.notImplemented("合成 p12")
     }
 }

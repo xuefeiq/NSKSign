@@ -8,7 +8,7 @@ import Network
 final class LocalHTTPServer: @unchecked Sendable {
 
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "nsk.http")
+    private let queue = DispatchQueue(label: "wysign.http")
     private let lock = NSLock()
     private var routes: [String: () -> (String, Data)] = [:]
     private(set) var port: UInt16 = 0
