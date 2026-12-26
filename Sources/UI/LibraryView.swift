@@ -88,27 +88,29 @@ struct LibraryView: View {
 
     private var emptySection: some View {
         Section {
-            VStack(spacing: 12) {
+            VStack(alignment: .center, spacing: 14) {
                 Image(systemName: "tray")
-                    .font(.system(size: 40))
+                    .font(.system(size: 44))
                     .foregroundStyle(.secondary)
                 Text("还没有 IPA")
                     .font(.headline)
-                Text("点右上角「导入」选择 IPA，或在微信/文件 App 里用「用其他应用打开」发到无忧签。")
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                Text("点右上角 + 选择 IPA，或在微信/文件 App 里用「用其他应用打开」发到无忧签。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
                 Button {
                     importFile()
                 } label: {
-                    Label("导入 IPA", systemImage: "square.and.arrow.down")
+                    ImportIPAButtonLabel()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .padding(.top, 4)
+                .buttonStyle(ImportIPAButtonStyle())
+                .padding(.top, 6)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 30)
         }
     }
 
@@ -215,5 +217,49 @@ extension Color {
             (r, g, b) = (59, 130, 246)
         }
         self.init(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+    }
+}
+
+/// 资源空态主按钮内容：加号默认弱化，按下时与文字同亮度，
+/// 避免左侧图标抢眼，造成“文字没在按钮里居中”的错觉。
+private struct ImportIPAButtonLabel: View {
+    @Environment(\.wysignButtonPressed) private var pressed
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(pressed ? 1.0 : 0.55))
+            Text("导入 IPA")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+        }
+    }
+}
+
+private struct ImportIPAButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.wysignButtonPressed, configuration.isPressed)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                Capsule()
+                    .fill(Color(.systemBlue))
+                    .brightness(configuration.isPressed ? -0.12 : 0)
+            )
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+private struct WYButtonPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var wysignButtonPressed: Bool {
+        get { self[WYButtonPressedKey.self] }
+        set { self[WYButtonPressedKey.self] = newValue }
     }
 }
