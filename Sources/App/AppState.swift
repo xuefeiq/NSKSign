@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// 全局状态与业务编排。UI 只调这里，不直接碰证书层/签名层。
 @MainActor
@@ -193,7 +194,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     // MARK: 安装
 
-    /// 生成安装链接。注意顺序：必须先 start() 拿到真实端口，再拼 URL。
+    /// 旧的本地回环安装链接（已验证不可用：itms 由系统 installd 发起，
+    /// 其回环不指向 App 沙盒，且跳桌面后本地服务随 App 挂起）。保留作局域网调试参考。
     func makeInstallURL(for record: SignedRecord) -> String? {
         let ipaURL = signedStore.ipaURL(for: record)
         guard fm.fileExists(atPath: ipaURL.path) else {
@@ -232,6 +234,86 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
         let manifestURL = "http://127.0.0.1:\(port)\(manifestPath)"
         return ManifestBuilder.itmsURL(manifestURL: manifestURL)
+    }
+
+    /// 公网 R2 一键安装：上传 IPA 与 manifest 到 R2，再用 itms-services 唤起系统安装。
+    /// 成功唤起返回 true；未配置 / 上传失败返回 false（错误写入 errorMessage，由根视图弹窗）。
+    @discardableResult
+    func publishAndInstall(_ record: SignedRecord) async -> Bool {
+        let ipaURL = signedStore.ipaURL(for: record)
+        guard fm.fileExists(atPath: ipaURL.path) else {
+            errorMessage = "安装包文件已丢失，请重新签名"
+            return false
+        }
+
+        let config = R2ConfigStore.shared
+        guard config.isConfigured, let uploader = config.makeUploader() else {
+            errorMessage = "还没配置 R2 公网分发，请先到「设置 → 公网安装」填写 Access Key / Secret Key"
+            return false
+        }
+
+        busy = true
+        progress = 0.02
+        statusText = "正在上传安装包…"
+        errorMessage = nil
+
+        let prefix = "ota/\(record.id.uuidString)"
+        let ipaKey = "\(prefix)/app.ipa"
+        let manifestKey = "\(prefix)/manifest.plist"
+
+        do {
+            try await uploader.uploadFile(
+                ipaURL,
+                key: ipaKey,
+                contentType: "application/octet-stream"
+            ) { p in
+                Task { @MainActor [weak self] in
+                    self?.progress = 0.05 + 0.85 * p
+                    self?.statusText = "正在上传安装包 \(Int(p * 100))%"
+                }
+            }
+
+            progress = 0.92
+            statusText = "正在上传安装清单…"
+
+            let version = record.version.isEmpty ? "1.0" : record.version
+            guard let ipaPublicURL = config.publicURL(for: ipaKey)?.absoluteString,
+                  URL(string: ipaPublicURL) != nil else {
+                throw R2Uploader.UploadError(message: "公开域名或安装包地址无效，请检查 R2 公开域名配置")
+            }
+
+            let manifest = try ManifestBuilder.make(
+                bundleID: record.bundleID.isEmpty ? "com.wysign.app" : record.bundleID,
+                version: version,
+                title: record.title.isEmpty ? "无忧签" : record.title,
+                ipaURL: ipaPublicURL
+            )
+            try await uploader.uploadData(
+                manifest, key: manifestKey, contentType: "application/xml"
+            )
+
+            guard let manifestURL = config.publicURL(for: manifestKey),
+                  let itmsURL = URL(string: ManifestBuilder.itmsURL(manifestURL: manifestURL.absoluteString)) else {
+                throw R2Uploader.UploadError(message: "安装清单地址生成失败")
+            }
+
+            progress = 1
+            statusText = "正在唤起系统安装…"
+            let opened = await UIApplication.shared.open(itmsURL)
+            busy = false
+            statusText = ""
+            if !opened {
+                errorMessage = "系统未能打开安装链接（itms-services），可改用分享导出。"
+                return false
+            }
+            return true
+        } catch {
+            busy = false
+            progress = 0
+            statusText = ""
+            errorMessage = "公网安装失败：\(error.localizedDescription)"
+            return false
+        }
     }
 
     func deleteSigned(_ record: SignedRecord) {
