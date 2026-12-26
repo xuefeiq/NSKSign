@@ -154,7 +154,11 @@ private struct LibraryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AppIconTile(initial: item.initial, colorHex: IPALibraryItem.palette[item.tintIndex])
+            AppIconView(
+                ipaURL: item.url,
+                initial: item.initial,
+                colorHex: IPALibraryItem.palette[item.tintIndex]
+            )
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName)
                     .font(.body.weight(.semibold))
@@ -186,7 +190,7 @@ private struct LibraryRow: View {
     }
 }
 
-/// 没有真实图标资源时的首字母色块。
+/// 没有真实图标资源时的首字母色块（AppIconView 内部也使用同一视觉）。
 struct AppIconTile: View {
     let initial: String
     let colorHex: String

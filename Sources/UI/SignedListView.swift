@@ -26,7 +26,7 @@ struct SignedListView: View {
                 } else {
                     Section("成品（\(state.signed.count)）") {
                         ForEach(state.signed) { rec in
-                            SignedRow(record: rec)
+                            SignedRow(record: rec, ipaURL: state.signedIPAURL(rec))
                                 .contentShape(Rectangle())
                                 .onTapGesture { share(rec) }
                                 .swipeActions(edge: .trailing) {
@@ -88,24 +88,42 @@ struct SignedListView: View {
 
 struct SignedRow: View {
     let record: SignedRecord
+    let ipaURL: URL
+
+    private var initial: String {
+        let name = record.title.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "?" : String(name.prefix(1)).uppercased()
+    }
+
+    private var colorHex: String {
+        IPALibraryItem.palette[abs(record.title.hashValue) % IPALibraryItem.palette.count]
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(record.title).font(.headline)
-                Spacer()
-                Image(systemName: "square.and.arrow.up")
-                    .foregroundStyle(.tint)
+        HStack(spacing: 12) {
+            AppIconView(
+                ipaURL: ipaURL,
+                initial: initial,
+                colorHex: colorHex,
+                size: 44
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(record.title).font(.headline)
+                    Spacer()
+                    Image(systemName: "square.and.arrow.up")
+                        .foregroundStyle(.tint)
+                }
+                Text(record.bundleID)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 10) {
+                    Text("v\(record.version)")
+                    Text(record.certAlias)
+                    Text(record.expireHint)
+                }
+                .font(.caption2).foregroundStyle(.secondary)
             }
-            Text(record.bundleID)
-                .font(.caption).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.middle)
-            HStack(spacing: 10) {
-                Text("v\(record.version)")
-                Text(record.certAlias)
-                Text(record.expireHint)
-            }
-            .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }
