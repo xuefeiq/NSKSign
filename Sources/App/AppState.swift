@@ -125,6 +125,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         statusText = "准备签名…"
 
         let certDir = certStore.directory(for: cert)
+        // 注意：AppState 是 @MainActor，Task.detached 里不能直接摸 self.signEngine /
+        // self.signedStore（会报 main actor-isolated ... cannot be accessed from outside
+        // of the actor）。进后台前先在主线程把它们取成局部常量再传进去。
+        let engine = signEngine!
+        let store = signedStore!
         let localIPA = FileManager.default.temporaryDirectory
             .appendingPathComponent("input-\(UUID().uuidString).ipa")
 
@@ -135,7 +140,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 try Data(contentsOf: ipa).write(to: localIPA)
                 defer { try? FileManager.default.removeItem(at: localIPA) }
 
-                let result = try self.signEngine.sign(
+                let result = try engine.sign(
                     ipa: localIPA,
                     cert: cert,
                     certDir: certDir,
@@ -148,7 +153,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     }
                 }
 
-                let record = try self.signedStore.adopt(
+                let record = try store.adopt(
                     ipa: result.ipaURL,
                     title: result.displayName,
                     bundleID: result.bundleID,

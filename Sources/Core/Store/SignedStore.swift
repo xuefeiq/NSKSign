@@ -17,7 +17,7 @@ struct SignedRecord: Identifiable, Codable, Equatable {
 }
 
 /// 成品存放：Documents/Signed/
-final class SignedStore {
+final class SignedStore: @unchecked Sendable {
 
     private let root: URL
     private let fm = FileManager.default
