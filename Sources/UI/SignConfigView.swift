@@ -6,13 +6,14 @@ struct SignConfigView: View {
     let ipaURL: URL
 
     @EnvironmentObject var state: AppState
+    @ObservedObject private var r2 = R2ConfigStore.shared
 
     @State private var displayName = ""
     @State private var bundleID = ""
     @State private var version = ""
     @State private var loaded = false
 
-    /// 签名完成后是否自动弹出分享/导出（持久化）
+    /// 签名完成后是否自动安装/导出（持久化）
     @AppStorage("wysign.installAfterSign") private var installAfterSign = false
 
     /// 标记最近一次完成是本页发起的，避免进入页面时响应旧记录
@@ -45,7 +46,9 @@ struct SignConfigView: View {
             Section {
                 Toggle("签名后立即安装", isOn: $installAfterSign)
             } footer: {
-                Text("开启后，签名一完成会自动打开系统分享面板，可存储到「文件」、AirDrop 或按提示安装。受 iOS 限制，未配置公网 HTTPS 分发前无法在 App 内静默直接安装。")
+                Text(r2.isConfigured
+                     ? "已配置 R2：开启后签名完成会自动上传并唤起系统安装。iOS 不允许静默安装，仍需在系统弹窗确认。"
+                     : "未配置公网分发：开启后签名完成会打开系统分享。到「设置 → 公网安装（R2）」填好密钥后，可自动上传并一键安装。")
                     .font(.caption)
             }
 
@@ -81,7 +84,7 @@ struct SignConfigView: View {
                     HStack {
                         Spacer()
                         if state.busy { ProgressView().padding(.trailing, 6) }
-                        Text(state.busy ? "正在签名…" : "立即签名")
+                        Text(state.busy ? "请稍候…" : "立即签名")
                             .bold()
                         Spacer()
                     }
@@ -105,9 +108,12 @@ struct SignConfigView: View {
             guard pendingSign, let rec = state.lastSigned else { return }
             pendingSign = false
             finishedRecord = rec
-            let url = state.signedIPAURL(rec)
             if installAfterSign {
-                shareURL = url
+                if r2.isConfigured {
+                    Task { await state.publishAndInstall(rec) }
+                } else {
+                    shareURL = state.signedIPAURL(rec)
+                }
             } else {
                 showDoneAlert = true
             }
@@ -124,12 +130,19 @@ struct SignConfigView: View {
             }
         }
         .alert("签名完成", isPresented: $showDoneAlert) {
-            Button("分享 / 安装") {
+            if r2.isConfigured, let rec = finishedRecord {
+                Button("立即安装") {
+                    Task { await state.publishAndInstall(rec) }
+                }
+            }
+            Button("分享 IPA") {
                 if let rec = finishedRecord { shareURL = state.signedIPAURL(rec) }
             }
             Button("稍后", role: .cancel) {}
         } message: {
-            Text("成品已保存到「已签名」页。可分享到「文件」或 AirDrop 后安装。")
+            Text(r2.isConfigured
+                 ? "成品已保存到「已签名」页，可上传到 R2 直接安装，也可分享 IPA。"
+                 : "成品已保存到「已签名」页。配置「设置 → 公网安装（R2）」后可一键安装；当前可先分享到「文件」或 AirDrop。")
         }
     }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 底部第 4 个 Tab：设置。
-/// 统一文件导入、缓存清理、版本与证书信息、安装说明。
+/// 统一文件导入、R2 公网分发、缓存清理、版本与证书信息、安装说明。
 struct SettingsView: View {
     @EnvironmentObject var state: AppState
 
@@ -33,6 +33,12 @@ struct SettingsView: View {
                     Text("支持 .ipa / .p12 / .mobileprovision：IPA 自动归入「资源」；证书和描述文件会跳到「证书」页，按提示输入 p12 密码即可。也可以在微信或「文件」App 里用「用其他应用打开」发到无忧签。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("公网安装（Cloudflare R2）") {
+                    R2SettingsContent()
+                } footer: {
+                    Text("Access Key / Secret Key 仅保存在本机钥匙串；IPA 与安装清单上传到你自己的 R2 桶，通过 HTTPS 唤起系统安装。密钥可随时在 Cloudflare 后台吊销。")
                 }
 
                 Section("存储") {
@@ -68,7 +74,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("签名后怎么安装？")
                             .font(.subheadline.weight(.semibold))
-                        Text("1. 签名完成后在「已签名」页点成品，用系统分享存到「文件」或 AirDrop，再用电脑端工具/Apple Configurator 安装；\n2. 企业证书包也可放到公网 HTTPS 地址，通过 itms-services 描述文件安装；\n3. 直接访问 127.0.0.1 的本地安装链接由系统安装守护进程发起，无法回到本 App，因此不可用。")
+                        Text("1. 在上方配置 Cloudflare R2 后，签名完成可自动上传并唤起系统安装，也可在「已签名」页左滑点「在线安装」；\n2. 未配置 R2 时，可在「已签名」页点成品或左滑「分享」，存到「文件」/ AirDrop，再用电脑端工具安装；\n3. 直接访问 127.0.0.1 的本地链接由系统安装守护进程发起、无法回到本 App，已验证不可用。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

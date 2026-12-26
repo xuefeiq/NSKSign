@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SignedListView: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var r2 = R2ConfigStore.shared
 
     @State private var shareURL: URL?
 
@@ -37,9 +38,17 @@ struct SignedListView: View {
                                     Button {
                                         share(rec)
                                     } label: {
-                                        Label("分享/安装", systemImage: "square.and.arrow.up")
+                                        Label("分享", systemImage: "square.and.arrow.up")
                                     }
                                     .tint(.blue)
+                                    if r2.isConfigured {
+                                        Button {
+                                            Task { await state.publishAndInstall(rec) }
+                                        } label: {
+                                            Label("在线安装", systemImage: "icloud.and.arrow.down")
+                                        }
+                                        .tint(.green)
+                                    }
                                 }
                         }
                     }
