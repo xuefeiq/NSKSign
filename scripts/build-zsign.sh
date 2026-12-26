@@ -13,6 +13,8 @@
 #      与 src/bundle.h（ZBundle），且它们 include "common.h"/"json.h"。
 #      所以把 src/*.h 与 src/common/*.h 平铺复制到 Vendor/include/zsign/，
 #      zsig_wrapper.cpp 里 #include "bundle.h" / "openssl.h" 即可。
+#   3. zsig_wrapper.cpp 不编进 libzsign.a：Xcode 工程会把它直接编进 App target，
+#      两边都编会 duplicate symbol _zsig_sign_folder。
 
 set -euo pipefail
 
@@ -84,7 +86,7 @@ grep -rnE "bool[[:space:]]+Init\(|SignFolder\(" "$SRC"/openssl.h "$SRC"/bundle.h
 echo ""
 
 # ----------------------------------------------------------------
-# 3. 编译 zsign + minizip/zlib + 包装层
+# 3. 编译 zsign + minizip/zlib
 # ----------------------------------------------------------------
 echo "==> 3/4 编译 zsign"
 rm -rf "$BUILD/obj"
@@ -131,13 +133,9 @@ while IFS= read -r f; do
   OBJS+=("$o")
 done < <(find "$SRC/third-party/minizip" "$SRC/third-party/zlib" -name '*.c' | sort)
 
-# 3.3 包装层（纯 C 接口，内部调 ZSignAsset / ZBundle）
-echo "  cxx Sources/Bridge/zsig_wrapper.cpp"
-xcrun --sdk iphoneos clang++ "${CPPFLAGS[@]}" \
-  -I"$ROOT/Sources/Bridge" \
-  -c "$ROOT/Sources/Bridge/zsig_wrapper.cpp" \
-  -o "$BUILD/obj/zsig_wrapper.o"
-OBJS+=("$BUILD/obj/zsig_wrapper.o")
+# 3.3 包装层 zsig_wrapper.cpp 不编进 libzsign.a！
+#     Xcode 工程会把 Sources/Bridge/zsig_wrapper.cpp 直接编进 App target，
+#     若这里也编进静态库（配合 -force_load）会报 duplicate symbol _zsig_sign_folder。
 
 # ----------------------------------------------------------------
 # 4. 合成静态库 + 导出头文件
@@ -161,6 +159,9 @@ echo ""
 echo "完成："
 echo "  $VENDOR/libzsign.a  ($(du -h "$VENDOR/libzsign.a" | cut -f1))"
 echo ""
-echo "校验关键符号："
-xcrun --sdk iphoneos nm "$VENDOR/libzsign.a" 2>/dev/null | grep -i "zsig_sign_folder" | head -3 \
-  || echo "  !! 没找到 zsig_sign_folder，wrapper 可能没编进去"
+echo "校验关键符号（静态库里应只有 zsign 本体，不含 zsig_sign_folder）："
+if xcrun --sdk iphoneos nm "$VENDOR/libzsign.a" 2>/dev/null | grep -qi "zsig_sign_folder"; then
+  echo "  !! 静态库里出现了 zsig_sign_folder，会与 App 内的 wrapper 重复"
+else
+  echo "  ok：静态库不含 zsig_sign_folder（由 App target 编译 wrapper）"
+fi
