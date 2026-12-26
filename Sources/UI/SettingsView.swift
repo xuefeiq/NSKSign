@@ -35,8 +35,10 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("公网安装（Cloudflare R2）") {
+                Section {
                     R2SettingsContent()
+                } header: {
+                    Text("公网安装（Cloudflare R2）")
                 } footer: {
                     Text("Access Key / Secret Key 仅保存在本机钥匙串；IPA 与安装清单上传到你自己的 R2 桶，通过 HTTPS 唤起系统安装。密钥可随时在 Cloudflare 后台吊销。")
                 }
