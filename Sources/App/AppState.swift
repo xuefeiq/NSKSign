@@ -47,10 +47,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func bootstrap() {
         guard certStore == nil else { return }
 
-        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        certsRoot = docs.appendingPathComponent("Certs", isDirectory: true)
-        signedRoot = docs.appendingPathComponent("Signed", isDirectory: true)
-        workRoot = fm.temporaryDirectory.appendingPathComponent("WYSignWork", isDirectory: true)
+        // 统一走 AppPaths：Documents 不可写时自动回退 Caches/tmp，
+        // 避免“无法在 Documents 里创建 Inbox/Certs/Signed”导致导入与签名中断。
+        certsRoot = AppPaths.certs
+        signedRoot = AppPaths.signed
+        workRoot = AppPaths.work
 
         certStore = CertStore(root: certsRoot)
         signedStore = SignedStore(root: signedRoot)

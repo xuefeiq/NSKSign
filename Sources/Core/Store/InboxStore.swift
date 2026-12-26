@@ -1,40 +1,37 @@
 import Foundation
 
-/// App 内收件箱（Documents/Inbox）。
+/// App 内收件箱（Inbox）。
 /// 文件放进这里后就永久属于 App 沙盒，不再受安全作用域过期或外部 URL 权限影响。
 /// 同时开启 UIFileSharingEnabled 后，在“文件”App → 我的 iPhone → 无忧签 → Inbox 也能直接看到/放入文件。
+///
+/// 存储根由 AppPaths 自动选择：Documents 不可写时回退 Caches/tmp。
 enum InboxStore {
 
-    static var directory: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Inbox", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: dir.path) {
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        }
-        return dir
-    }
+    static var directory: URL { AppPaths.inbox }
 
-    /// 确保 Inbox 目录存在，创建失败时抛出明确错误。
-    static func ensureDirectory() throws -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Inbox", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: dir.path) {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        }
-        return dir
-    }
-
-    /// 把外部选中的文件复制进 Inbox，返回沙盒内永久路径。
+    /// 把外部选中的文件复制进 Inbox，返回沙盒内路径。
     ///
     /// 针对“从文件 App / 微信 / iCloud 选文件”的兼容处理：
     /// 1. 先 startAccessingSecurityScopedResource 拿到安全作用域权限；
     /// 2. 用 NSFileCoordinator 协调读取，文件提供程序 / iCloud 按需下载时会等待物化；
     /// 3. 分块流式拷贝，避免大 IPA 一次性读入内存；
-    /// 4. copyItem、Data 读取、流式拷贝逐级兜底；
+    /// 4. copyItem、流式拷贝逐级兜底；
     /// 5. 仍失败时抛出带诊断信息的中文错误。
     static func copyIntoInbox(_ src: URL) throws -> URL {
+        do {
+            return try performCopy(src)
+        } catch let e as InboxImportError {
+            throw e
+        } catch {
+            throw InboxImportError.writeFailed(
+                detail: "\(error.localizedDescription)\n\n存储诊断：\n\(AppPaths.diagnostics())"
+            )
+        }
+    }
+
+    private static func performCopy(_ src: URL) throws -> URL {
         let fm = FileManager.default
-        let destDir = try ensureDirectory()
+        let destDir = AppPaths.inbox
 
         // 已经在 Inbox 里（例如微信“用其他应用打开”时系统已复制到这里），直接返回。
         let standardizedSrc = src.standardizedFileURL
@@ -171,6 +168,7 @@ enum InboxImportError: LocalizedError {
     case pickedFolder(name: String)
     case emptyFile(name: String)
     case unreachable(src: URL, underlying: Error?)
+    case writeFailed(detail: String)
 
     var errorDescription: String? {
         switch self {
@@ -189,6 +187,12 @@ enum InboxImportError: LocalizedError {
                 let ns = underlying as NSError
                 msg += "\n\n诊断：\(ns.domain) \(ns.code) \(ns.localizedDescription)"
             }
+            return msg
+
+        case .writeFailed(let detail):
+            var msg = "无法把文件写入无忧签的存储目录。"
+            msg += "这通常是沙盒目录权限异常。可先删除无忧签后重新安装；若仍出现，请把下面的诊断发给开发者。"
+            msg += "\n\n\(detail)"
             return msg
         }
     }
