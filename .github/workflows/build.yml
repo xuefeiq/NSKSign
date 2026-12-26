@@ -1,8 +1,10 @@
 name: typecheck
 
-# 说明：GitHub 免费额度的 macOS runner 经常排不上队（15 分钟被取消），
-# 因此改为仅手动触发。日常验证请在云 Mac 上跑 scripts/bootstrap-mac.sh。
-# 想要云端快速体检时，到 Actions 页面点 “Run workflow” 即可。
+# 免费方案：GitHub Actions 的 macOS runner
+#   - 额度：免费账号 public 仓库每月 2000 分钟 Linux 当量，macOS 按 10 倍率算 → 约 200 分钟
+#     我们一次 job 约 1 分钟，额度完全够，瓶颈只在“排队”。
+#   - 排队：macOS 池白天很紧，容易排 15 分钟被取消；UTC 18:00（北京 02:00）最松。
+#     所以除了手动触发，另加一个每天凌晨的定时任务。
 
 concurrency:
   group: tc-${{ github.ref }}
@@ -10,6 +12,9 @@ concurrency:
 
 on:
   workflow_dispatch:
+  schedule:
+    # UTC 18:00 = 北京时间 02:00，macOS 池最空闲的时段
+    - cron: '0 18 * * *'
 
 jobs:
   typecheck:
