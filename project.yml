@@ -18,8 +18,6 @@ targets:
   WYSign:
     type: application
     platform: iOS
-    # 必须显式生成共享 scheme，否则 CI 里 xcodebuild -scheme WYSign 会报
-    # "does not contain a scheme named WYSign"（XcodeGen 默认不生成 scheme）
     scheme:
       gatherCoverageData: false
     sources:
@@ -29,22 +27,17 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wysign.app
-        # 产物/可执行文件名（避开与全能签主程序同名）；桌面显示名仍是无忧签
         PRODUCT_NAME: WYSign
-        # Swift 访问 ObjC 门面（ZSignBridge）的桥接头
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/Bridge/WYSign-Bridging-Header.h"
-        # 应用图标（Assets.xcassets/AppIcon.appiconset，由 scripts/gen_appicon.py 生成）
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: 无忧签
         INFOPLIST_KEY_UIRequiredDeviceCapabilities: arm64
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        # zsign + OpenSSL 静态库
         OTHER_LDFLAGS:
           - "-force_load"
           - "$(SRCROOT)/Vendor/libzsign.a"
-          # zsign 的 bundle.cpp 用到 iconv（iOS 上在独立库 libiconv 里）
           - "-liconv"
         HEADER_SEARCH_PATHS:
           - "$(SRCROOT)/Vendor/include/zsign"
@@ -64,11 +57,10 @@ targets:
         CFBundleDisplayName: 无忧签
         CFBundleName: WYSign
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "11"
+        CFBundleVersion: "12"
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportsDocumentBrowser: false
-        # 支持微信“用其他应用打开”、AirDrop 直接把 IPA / 证书 / 描述文件发给无忧签
         CFBundleDocumentTypes:
           - CFBundleTypeName: IPA Package
             CFBundleTypeRole: Viewer
@@ -83,17 +75,14 @@ targets:
             CFBundleTypeRole: Viewer
             LSItemContentTypes:
               - com.rsa.pkcs-12
-        # 允许打开 http 本地服务（安装用）
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        # 允许通过 itms-services 打开安装
         LSApplicationQueriesSchemes:
           - itms-services
           - itms-apps
-        # 声明 .ipa / .mobileprovision 的 UTI，否则“文件”选择器可能把 ipa 置灰
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.apple.itunes.ipa
             UTTypeDescription: iOS App Package
