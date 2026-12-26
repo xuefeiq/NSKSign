@@ -110,6 +110,7 @@ static NSData *ExtractSignedContent(PKCS7 *p7) {
           p12Password:(NSString *)p12Password
         provisionPath:(NSString *)provisionPath
      entitlementsPath:(NSString *)entitlementsPath
+             bundleID:(NSString *)bundleID
                 error:(NSError **)error {
     NSFileManager *fm = [NSFileManager defaultManager];
 
@@ -129,12 +130,17 @@ static NSData *ExtractSignedContent(PKCS7 *p7) {
         return NO;
     }
 
+    // zsign 内部会做：写 embedded.mobileprovision（主 App）、生成 CodeResources、
+    // 逐层签名（appex 先、主 App 后）、Requirements/DER entitlements/CMS。
+    // 注意：单证书模式下 zsign 不会给嵌套 appex 写 embedded.mobileprovision，
+    //       这一步已由 SignEngine 在调用前先铺好（对齐全能签成功包）。
     int ok = zsig_sign_folder(
         appPath.fileSystemRepresentation,
         p12Path.fileSystemRepresentation,
         (p12Password ?: @"").UTF8String,
         provisionPath.fileSystemRepresentation,
-        entitlementsPath ? entitlementsPath.fileSystemRepresentation : NULL
+        entitlementsPath ? entitlementsPath.fileSystemRepresentation : NULL,
+        bundleID ? bundleID.UTF8String : NULL
     );
 
     if (ok == 0 && error) {

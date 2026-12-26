@@ -51,7 +51,7 @@ final class SignEngine: @unchecked Sendable {
         // 3. 基本信息
         let infoPath = appDir.appendingPathComponent("Info.plist")
         let infoData = try Data(contentsOf: infoPath)
-        guard var info = (try? PropertyListSerialization.propertyList(
+        guard let info = (try? PropertyListSerialization.propertyList(
             from: infoData, options: [], format: nil)) as? [String: Any] else {
             throw ZipError.badArchive("Info.plist 解析失败")
         }
@@ -62,18 +62,18 @@ final class SignEngine: @unchecked Sendable {
             ?? (info["CFBundleName"] as? String) ?? appName
 
         // 4. 定 Bundle ID
+        //
+        // 需要改 Bundle ID 时**不要**在这里直接改 Info.plist：zsign 的
+        // ModifyBundleInfo 会把「调用时 Info.plist 里的值」当作旧 ID，再去改
+        // PlugIns/*.appex 的 Bundle ID 前缀。如果 Swift 先改了，zsign 看到的
+        // 旧 ID == 新 ID，appex 前缀就改不动。所以统一交给 zsign 改。
         let finalBundleID = EntitlementsBuilder.resolveBundleID(
             original: originalBundleID,
             provisionEntitlements: cert.entitlements,
-            userSpecified: bundleIDOverride
+            userSpecified: bundleIDOverride,
+            isInHouse: cert.isInHouse
         )
-        if finalBundleID != originalBundleID {
-            info["CFBundleIdentifier"] = finalBundleID
-            let newInfo = try PropertyListSerialization.data(
-                fromPropertyList: info, format: .binary, options: 0
-            )
-            try newInfo.write(to: infoPath, options: .atomic)
-        }
+        let bundleIDForZSign: String? = (finalBundleID != originalBundleID) ? finalBundleID : nil
 
         // 5. entitlements（必须从描述文件派生）
         progress("生成 entitlements…", 0.25)
@@ -81,13 +81,31 @@ final class SignEngine: @unchecked Sendable {
             from: cert.entitlements,
             teamID: cert.teamID,
             bundleID: finalBundleID,
-            kind: cert.kind
+            kind: cert.kind,
+            isInHouse: cert.isInHouse
         )
         let entsPath = jobDir.appendingPathComponent("entitlements.plist")
         try EntitlementsBuilder.write(entsDict, to: entsPath)
 
-        // 6. 可执行权限修正
+        // 5.1 自检：签名 entitlements 与描述文件必须"该一致的都一致"
+        let entProblems = EntitlementsBuilder.validate(signed: entsDict, provision: cert.entitlements)
+        if !entProblems.isEmpty {
+            throw ZipError.badArchive(
+                "entitlements 自检未通过（装上会报「无法验证 App」）：\n"
+                + entProblems.joined(separator: "\n")
+            )
+        }
+
+        // 6. 可执行权限修正 + 给嵌套 bundle 铺描述文件
         try IPAArchive.fixExecutablePermissions(in: appDir, executableName: executableName)
+
+        // 6.1 嵌套 appex / xpc / 嵌套 .app 也必须有自己的 embedded.mobileprovision。
+        //     对齐全能签成功包的结论：zsign 的单证书路径只给主 App 写描述文件，
+        //     不写嵌套 bundle；缺了它 iOS 校验 appex 签名直接失败。
+        try IPAArchive.installProvision(
+            profile: certDir.appendingPathComponent(cert.profileFileName),
+            in: appDir
+        )
 
         // 7. 真正签名
         progress("正在签名（zsign）…", 0.35)
@@ -102,7 +120,8 @@ final class SignEngine: @unchecked Sendable {
             p12Path: p12.path,
             p12Password: cert.p12Password,
             provisionPath: profile.path,
-            entitlementsPath: entsPath.path
+            entitlementsPath: entsPath.path,
+            bundleID: bundleIDForZSign
         )
 
         // 8. 重打包到成品目录（不能写在 jobDir，否则被 defer 删掉）
