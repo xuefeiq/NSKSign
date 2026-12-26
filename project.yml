@@ -35,6 +35,7 @@ targets:
           - "-force_load"
           - "$(SRCROOT)/Vendor/libzsign.a"
         HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Vendor/include/zsign"
           - "$(SRCROOT)/Vendor/include"
           - "$(SRCROOT)/Vendor/openssl/include"
         LIBRARY_SEARCH_PATHS:

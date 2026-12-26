@@ -150,6 +150,31 @@ enum IPAArchive {
         }
     }
 
+    /// 把描述文件铺进所有嵌套 bundle（.appex / .xpc / 嵌套 .app）
+    ///
+    /// zsign 的单证书路径只给主 App 写 embedded.mobileprovision，嵌套 appex 不写；
+    /// 而全能签成功包里 appex 是带 embedded.mobileprovision 的，缺了它 iOS 校验
+    /// 嵌套代码签名会直接失败（第三轮对照查出的 6 个 bug 之一）。
+    static func installProvision(profile: URL, in appDir: URL) throws {
+        let fm = FileManager.default
+        let provData = try Data(contentsOf: profile)
+        let mainPath = appDir.standardizedFileURL.path
+        guard let en = fm.enumerator(at: appDir, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        var nested: [URL] = []
+        for case let url as URL in en {
+            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard isDir else { continue }
+            let ext = url.pathExtension
+            if ext == "appex" || ext == "xpc" || (ext == "app" && url.standardizedFileURL.path != mainPath) {
+                nested.append(url)
+            }
+        }
+        for bundle in nested {
+            let dst = bundle.appendingPathComponent("embedded.mobileprovision")
+            try provData.write(to: dst, options: .atomic)
+        }
+    }
+
     /// 把真正的 Mach-O 可执行文件设为 0755（zip 重打包后权限常丢）
     static func fixExecutablePermissions(in appDir: URL, executableName: String) throws {
         let fm = FileManager.default
