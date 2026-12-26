@@ -49,8 +49,10 @@ enum AppIconExtractor {
             $0.name.hasPrefix("Payload/") && $0.name.hasSuffix(".app/Info.plist")
         }) else { return nil }
 
-        let appPrefix = URL(fileURLWithPath: infoEntry.name)
-            .deletingLastPathComponent().path + "/"
+        // zip 内是相对路径（Payload/X.app/...），不能用 URL 补成绝对路径再做前缀匹配。
+        let components = infoEntry.name.split(separator: "/", omittingEmptySubsequences: false)
+        let appPrefix = components.dropLast().joined(separator: "/") + "/"
+        let appDirName = components.dropLast().last.map(String.init) ?? "App.app"
 
         var info: [String: Any] = [:]
         if let data = try? reader.read(infoEntry),
@@ -76,8 +78,8 @@ enum AppIconExtractor {
         }
 
         func iconStem(_ entryName: String) -> String {
-            var stem = URL(fileURLWithPath: entryName)
-                .deletingPathExtension().lastPathComponent
+            let fileName = entryName.split(separator: "/").last.map(String.init) ?? entryName
+            var stem = URL(fileURLWithPath: fileName).deletingPathExtension().lastPathComponent
             if let range = stem.range(of: "@", options: .backwards) {
                 stem = String(stem[..<range.lowerBound])
             }
@@ -107,7 +109,7 @@ enum AppIconExtractor {
 
         // 2) 文件名符合 AppIcon / Icon 约定的散图（排除启动图）
         let keyword = pngEntries.filter { entry in
-            let name = URL(fileURLWithPath: entry.name).lastPathComponent.lowercased()
+            let name = entry.name.split(separator: "/").last.map(String.init)?.lowercased() ?? ""
             if name.contains("launch") || name.contains("default") || name.contains("storyboard") {
                 return false
             }
@@ -129,7 +131,8 @@ enum AppIconExtractor {
             if let image = loadImageFromCar(
                 reader: reader,
                 carEntry: carEntry,
-                infoEntry: infoEntry,
+                infoData: try? reader.read(infoEntry),
+                appDirName: appDirName,
                 names: names
             ), let png = image.pngData() {
                 return png
@@ -184,23 +187,24 @@ enum AppIconExtractor {
 
     private static func loadImageFromCar(reader: ZipReader,
                                          carEntry: ZipEntry,
-                                         infoEntry: ZipEntry,
+                                         infoData: Data?,
+                                         appDirName: String,
                                          names: [String]) -> UIImage? {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory
             .appendingPathComponent("wyicon-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: tmp) }
 
-        let appName = URL(fileURLWithPath: infoEntry.name)
-            .deletingLastPathComponent().lastPathComponent
         let appDir = tmp
             .appendingPathComponent("Payload", isDirectory: true)
-            .appendingPathComponent(appName, isDirectory: true)
+            .appendingPathComponent(appDirName, isDirectory: true)
 
         do {
             try fm.createDirectory(at: appDir, withIntermediateDirectories: true)
             try reader.read(carEntry).write(to: appDir.appendingPathComponent("Assets.car"))
-            try reader.read(infoEntry).write(to: appDir.appendingPathComponent("Info.plist"))
+            if let infoData {
+                try infoData.write(to: appDir.appendingPathComponent("Info.plist"))
+            }
         } catch {
             return nil
         }
