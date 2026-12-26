@@ -37,6 +37,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: 无忧签
         INFOPLIST_KEY_UIRequiredDeviceCapabilities: arm64
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -64,7 +65,7 @@ targets:
         CFBundleDisplayName: 无忧签
         CFBundleName: WYSign
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "2"
+        CFBundleVersion: "3"
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportsDocumentBrowser: false

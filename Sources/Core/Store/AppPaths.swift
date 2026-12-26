@@ -14,7 +14,7 @@ enum AppPaths {
         case tmp = "tmp"
     }
 
-    private static let lock = NSLock()
+    private static let stateLock = NSLock()
     private static var cachedRoot: URL?
     private static var cachedKind: RootKind?
 
@@ -32,8 +32,8 @@ enum AppPaths {
 
     /// 选择第一个“可创建目录且能成功写入探测文件”的根。结果缓存（一次启动内不变）。
     static func writableRoot() -> (url: URL, kind: RootKind) {
-        lock.lock
-        defer { lock.unlock() }
+        stateLock.lock()
+        defer { stateLock.unlock() }
 
         if let r = cachedRoot, let k = cachedKind {
             return (r, k)
