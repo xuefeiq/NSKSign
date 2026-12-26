@@ -1,123 +1,121 @@
 import Foundation
 
 /// App 内收件箱（Inbox）。
-/// 文件放进这里后就永久属于 App 沙盒，不再受安全作用域过期或外部 URL 权限影响。
-/// 同时开启 UIFileSharingEnabled 后，在“文件”App → 我的 iPhone → 无忧签 → Inbox 也能直接看到/放入文件。
-///
-/// 存储根由 AppPaths 自动选择：Documents 不可写时回退 Caches/tmp。
+/// 目录由 AppPaths 对每个候选子目录做“建目录 + 内部写文件”实测后选定，
+/// 若 Documents/Inbox 不可用会自动落到 Application Support / Caches / tmp。
 enum InboxStore {
 
     static var directory: URL { AppPaths.inbox }
 
-    /// 把外部选中的文件复制进 Inbox，返回沙盒内路径。
-    ///
-    /// 针对“从文件 App / 微信 / iCloud 选文件”的兼容处理：
-    /// 1. 先 startAccessingSecurityScopedResource 拿到安全作用域权限；
-    /// 2. 用 NSFileCoordinator 协调读取，文件提供程序 / iCloud 按需下载时会等待物化；
-    /// 3. 分块流式拷贝，避免大 IPA 一次性读入内存；
-    /// 4. copyItem、流式拷贝逐级兜底；
-    /// 5. 仍失败时抛出带诊断信息的中文错误。
     static func copyIntoInbox(_ src: URL) throws -> URL {
-        do {
-            return try performCopy(src)
-        } catch let e as InboxImportError {
-            throw e
-        } catch {
-            throw InboxImportError.writeFailed(
-                detail: "\(error.localizedDescription)\n\n存储诊断：\n\(AppPaths.diagnostics())"
-            )
-        }
-    }
-
-    private static func performCopy(_ src: URL) throws -> URL {
         let fm = FileManager.default
-        let destDir = AppPaths.inbox
 
-        // 已经在 Inbox 里（例如微信“用其他应用打开”时系统已复制到这里），直接返回。
+        // 已经在当前 Inbox 目录里：直接返回。
         let standardizedSrc = src.standardizedFileURL
-        let standardizedDir = destDir.standardizedFileURL
-        if standardizedSrc.path.hasPrefix(standardizedDir.path + "/") {
+        let destDir = AppPaths.inbox
+        if standardizedSrc.path.hasPrefix(destDir.standardizedFileURL.path + "/") {
             return src
-        }
-
-        // 选到的是文件夹而不是文件：给出可操作的提示。
-        var isDir: ObjCBool = false
-        if fm.fileExists(atPath: src.path, isDirectory: &isDir), isDir.boolValue {
-            throw InboxImportError.pickedFolder(name: src.lastPathComponent)
-        }
-
-        let name = sanitizeFilename(src.lastPathComponent)
-        let dest = destDir.appendingPathComponent(name, isDirectory: false)
-
-        // 同名文件直接覆盖，避免重复堆积“xxx 2.ipa”。
-        if fm.fileExists(atPath: dest.path) {
-            try? fm.removeItem(at: dest)
         }
 
         let accessed = src.startAccessingSecurityScopedResource()
         defer { if accessed { src.stopAccessingSecurityScopedResource() } }
 
-        var technicalError: Error?
-
-        // 方案 1：NSFileCoordinator 协调读取（会等待 iCloud / 文件提供程序下载）。
-        var coordError: NSError?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: src, options: [.withoutChanges], error: &coordError) { coordinatedURL in
-            do {
-                // 触发 iCloud 下载（非 iCloud 文件会直接忽略错误）。
-                try? fm.startDownloadingUbiquitousItem(at: coordinatedURL)
-                try streamCopy(from: coordinatedURL, to: dest)
-            } catch {
-                technicalError = error
-            }
+        // 1. 先明确区分：到底是“源文件不存在”，还是“目标写入失败”。
+        var isDir: ObjCBool = false
+        let srcExists = fm.fileExists(atPath: src.path, isDirectory: &isDir)
+        if !srcExists {
+            throw InboxImportError.sourceMissing(path: src.path, diagnostics: AppPaths.diagnostics())
         }
-        if let coordError { technicalError = coordError }
-
-        // 方案 2：普通 copyItem。
-        if !fm.fileExists(atPath: dest.path) {
-            do {
-                try fm.copyItem(at: src, to: dest)
-            } catch {
-                technicalError = error
-            }
+        if isDir.boolValue {
+            throw InboxImportError.pickedFolder(name: src.lastPathComponent)
         }
 
-        // 方案 3：分块流式读取（安全作用域 / 部分文件提供程序下比 copyItem 更稳）。
-        if !fm.fileExists(atPath: dest.path) {
-            do {
-                try streamCopy(from: src, to: dest)
-            } catch {
-                technicalError = error
-            }
-        }
-
-        // 结果校验：必须存在且非 0 字节。
-        guard fm.fileExists(atPath: dest.path) else {
-            throw InboxImportError.unreachable(src: src, underlying: technicalError)
-        }
-        let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        if size <= 0 {
+        let name = sanitizeFilename(src.lastPathComponent)
+        let dest = destDir.appendingPathComponent(name, isDirectory: false)
+        if fm.fileExists(atPath: dest.path) {
             try? fm.removeItem(at: dest)
-            throw InboxImportError.emptyFile(name: name)
         }
 
-        return dest
+        var errors: [String] = []
+
+        // 2. 首选系统原生 copyItem（本地临时副本直接复制最快最稳）。
+        do {
+            try fm.copyItem(at: src, to: dest)
+            if try validNonEmptyFile(dest) { return dest }
+        } catch {
+            errors.append("copyItem: \(Self.describeError(error))")
+        }
+        try? fm.removeItem(at: dest)
+
+        // 3. 兜底：分块流式拷贝（先打开源句柄再建目标文件，失败不留 0 字节占位文件）。
+        do {
+            try streamCopy(from: src, to: dest)
+            if try validNonEmptyFile(dest) { return dest }
+        } catch {
+            errors.append("stream: \(Self.describeError(error))")
+        }
+        try? fm.removeItem(at: dest)
+
+        // 4. 最后兜底：NSFileCoordinator 协调读取后再流式拷贝（兼容部分文件提供程序）。
+        do {
+            var coordError: NSError?
+            let coordinator = NSFileCoordinator()
+            coordinator.coordinate(readingItemAt: src, options: [], error: &coordError) { coordinatedURL in
+                do {
+                    try streamCopy(from: coordinatedURL, to: dest)
+                } catch {
+                    errors.append("coordStream inner: \(Self.describeError(error))")
+                }
+            }
+            if let coordError {
+                errors.append("coord: \(Self.describeError(coordError))")
+            }
+            if try validNonEmptyFile(dest) { return dest }
+        }
+        try? fm.removeItem(at: dest)
+
+        throw InboxImportError.copyFailedToInbox(
+            name: name,
+            srcSize: fileSize(src),
+            destDir: destDir,
+            attempts: errors,
+            diagnostics: AppPaths.diagnostics()
+        )
     }
 
-    /// 分块流式拷贝，1MB 一块，避免大文件一次性进内存。
+    private static func validNonEmptyFile(_ url: URL) throws -> Bool {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return false }
+        let size = (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return size > 0
+    }
+
+    private static func fileSize(_ url: URL) -> Int {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
+
+    private static func describeError(_ error: Error) -> String {
+        let ns = error as NSError
+        return "\(ns.domain) \(ns.code) \(ns.localizedDescription)"
+    }
+
+    /// 分块流式拷贝：先打开输入句柄，确认能读再创建目标文件。
     private static func streamCopy(from src: URL, to dest: URL) throws {
         let fm = FileManager.default
+        let input = try FileHandle(forReadingFrom: src)
+        defer { try? input.close() }
+
         if fm.fileExists(atPath: dest.path) {
             try fm.removeItem(at: dest)
         }
-        fm.createFile(atPath: dest.path, contents: nil, attributes: nil)
-
-        let input = try FileHandle(forReadingFrom: src)
-        let output = try FileHandle(forWritingTo: dest)
-        defer {
-            try? input.close()
-            try? output.close()
+        guard fm.createFile(atPath: dest.path, contents: nil) else {
+            throw NSError(domain: NSCocoaErrorDomain, code: 512, userInfo: [
+                NSLocalizedDescriptionKey: "无法创建目标文件：\(dest.path)"
+            ])
         }
+
+        let output = try FileHandle(forWritingTo: dest)
+        defer { try? output.close() }
 
         let chunkSize = 1024 * 1024
         while true {
@@ -163,37 +161,25 @@ enum InboxStore {
     }
 }
 
-/// 导入失败的中文错误，附带可操作建议与底层诊断。
+/// 导入失败的中文错误，明确区分“源文件问题”与“目标目录写入问题”。
 enum InboxImportError: LocalizedError {
     case pickedFolder(name: String)
-    case emptyFile(name: String)
-    case unreachable(src: URL, underlying: Error?)
-    case writeFailed(detail: String)
+    case sourceMissing(path: String, diagnostics: String)
+    case copyFailedToInbox(name: String, srcSize: Int, destDir: URL, attempts: [String], diagnostics: String)
 
     var errorDescription: String? {
         switch self {
         case .pickedFolder(let name):
             return "你选到的是一个文件夹（\(name)）。请进入该文件夹，选择里面的 .ipa / .p12 / .mobileprovision 文件。"
 
-        case .emptyFile(let name):
-            return "文件 \(name) 复制后大小为 0，可能还没下载完成或已损坏。请在「文件」App 里点开等它下载完，再重新选择。"
+        case .sourceMissing(let path, let diagnostics):
+            return "源文件在复制前就不存在（系统临时路径已失效）：\n\(path)\n\n存储目录探测：\n\(diagnostics)"
 
-        case .unreachable(let src, let underlying):
-            var msg = "无法读取所选文件（\(src.lastPathComponent)）。"
-            msg += "它可能还在 iCloud / 微信云端没有下载到本机，或已被移动、删除。"
-            msg += "请先在「文件」App（或微信聊天里）点开该文件，等它下载完成后再选；"
-            msg += "也可以直接在微信里点文件 → 右上角「…」→「用其他应用打开」→ 选无忧签，或把文件放进「文件」App 的 我的 iPhone/无忧签/Inbox 后从列表点选。"
-            msg += "\n\n源路径：\(src.path)"
-            if let underlying {
-                let ns = underlying as NSError
-                msg += "\n诊断：\(ns.domain) \(ns.code) \(ns.localizedDescription)"
-            }
-            return msg
-
-        case .writeFailed(let detail):
-            var msg = "无法把文件写入无忧签的存储目录。"
-            msg += "这通常是沙盒目录权限异常。可先删除无忧签后重新安装；若仍出现，请把下面的诊断发给开发者。"
-            msg += "\n\n\(detail)"
+        case .copyFailedToInbox(let name, let srcSize, let destDir, let attempts, let diagnostics):
+            var msg = "已读到源文件 \(name)（大小 \(srcSize) 字节），但写入 App 目录失败。\n"
+            msg += "当前目标目录：\(destDir.path)\n\n"
+            msg += "各写入尝试结果：\n" + attempts.joined(separator: "\n")
+            msg += "\n\n存储目录探测：\n" + diagnostics
             return msg
         }
     }

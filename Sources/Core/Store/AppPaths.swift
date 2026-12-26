@@ -1,131 +1,123 @@
 import Foundation
 
-/// 统一管理 App 的可写存储根。
+/// 统一管理 App 的可写存储子目录。
 ///
-/// 正常情况下使用 Documents（可在“文件”App 中查看 Inbox）。
-/// 当 Documents 因沙盒/容器/文件提供程序异常而不可写时（例如
-/// “You don't have permission to save the file Inbox in Documents”），
-/// 自动回退到 Caches，再回退到 tmp，保证“导入 → 签名 → 安装”主链路可用。
+/// 关键教训（之前踩过的坑）：
+/// 不能只探测 Documents 根目录能否写文件——根目录能写不代表 Documents/Inbox
+/// 子文件夹能创建。这里对每个候选的“目标子目录本身”做：
+/// createDirectory + 往目录内部写/删探测文件，全部通过才采用，逐级回退。
 enum AppPaths {
 
     enum RootKind: String {
         case documents = "Documents"
+        case appSupport = "AppSupport"
         case caches = "Caches"
         case tmp = "tmp"
     }
 
     private static let stateLock = NSLock()
-    private static var cachedRoot: URL?
-    private static var cachedKind: RootKind?
+    private static var resolvedCache: [String: (url: URL, label: String)] = [:]
 
-    static var documentsURL: URL {
+    private static var documentsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
-    static var cachesURL: URL {
+    private static var appSupportBase: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("WYSign", isDirectory: true)
+    }
+
+    private static var cachesBase: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("WYSign", isDirectory: true)
     }
 
-    static var tmpURL: URL {
+    private static var tmpBase: URL {
         FileManager.default.temporaryDirectory
+            .appendingPathComponent("WYSign", isDirectory: true)
     }
 
-    /// 选择第一个“可创建目录且能成功写入探测文件”的根。结果缓存（一次启动内不变）。
-    static func writableRoot() -> (url: URL, kind: RootKind) {
+    private static func candidates(for name: String) -> [(label: String, url: URL)] {
+        [
+            ("Documents/\(name)", documentsURL.appendingPathComponent(name, isDirectory: true)),
+            ("AppSupport/WYSign/\(name)", appSupportBase.appendingPathComponent(name, isDirectory: true)),
+            ("Caches/WYSign/\(name)", cachesBase.appendingPathComponent(name, isDirectory: true)),
+            ("tmp/WYSign/\(name)", tmpBase.appendingPathComponent(name, isDirectory: true))
+        ]
+    }
+
+    /// 真正创建目录并往目录内部写探测文件，验证这个目录确实可用。
+    static func verifyDirectoryUsable(_ dir: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+            throw NSError(domain: NSCocoaErrorDomain, code: 514, userInfo: [
+                NSLocalizedDescriptionKey: "目标路径存在但不是文件夹"
+            ])
+        }
+
+        let probe = dir.appendingPathComponent(".wysign-probe-\(UUID().uuidString)")
+        try Data([1, 2, 3]).write(to: probe, options: .atomic)
+        try? fm.removeItem(at: probe)
+    }
+
+    private static func resolve(name: String) -> (url: URL, label: String) {
         stateLock.lock()
         defer { stateLock.unlock() }
 
-        if let r = cachedRoot, let k = cachedKind {
-            return (r, k)
+        if let cached = resolvedCache[name] {
+            return cached
         }
 
-        let candidates: [(URL, RootKind)] = [
-            (documentsURL, .documents),
-            (cachesURL, .caches),
-            (tmpURL, .tmp)
-        ]
-
-        for (url, kind) in candidates {
+        for item in candidates(for: name) {
             do {
-                try FileManager.default.createDirectory(
-                    at: url, withIntermediateDirectories: true
-                )
-                let probe = url.appendingPathComponent(
-                    ".wysign-write-probe-\(UUID().uuidString)"
-                )
-                try Data([1]).write(to: probe, options: .atomic)
-                try? FileManager.default.removeItem(at: probe)
-
-                cachedRoot = url
-                cachedKind = kind
-                return (url, kind)
+                try verifyDirectoryUsable(item.url)
+                resolvedCache[name] = item
+                return item
             } catch {
-                // 该根不可写，尝试下一个。
                 continue
             }
         }
 
-        // 理论上 tmp 永远可写；最后兜底返回 tmp。
-        let fallback = tmpURL
-        cachedRoot = fallback
-        cachedKind = .tmp
-        return (fallback, .tmp)
+        let last = candidates(for: name).last!
+        resolvedCache[name] = last
+        return last
     }
 
-    static var root: URL { writableRoot().url }
-    static var rootKind: RootKind { writableRoot().kind }
-
-    /// 在当前可写根下创建/获取一个子目录。
-    static func dir(_ name: String) -> URL {
-        let d = root.appendingPathComponent(name, isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: d, withIntermediateDirectories: true
-        )
-        return d
+    static var root: URL { inbox.deletingLastPathComponent() }
+    static var rootKind: RootKind {
+        let label = resolve(name: "Inbox").label
+        if label.hasPrefix("Documents") { return .documents }
+        if label.hasPrefix("AppSupport") { return .appSupport }
+        if label.hasPrefix("Caches") { return .caches }
+        return .tmp
     }
+
+    static func dir(_ name: String) -> URL { resolve(name: name).url }
 
     static var inbox: URL { dir("Inbox") }
     static var certs: URL { dir("Certs") }
     static var signed: URL { dir("Signed") }
     static var work: URL { dir("WYSignWork") }
 
-    /// 生成三个候选目录的存在性/可写性诊断文本，用于错误弹窗。
+    static var activeInboxLabel: String { resolve(name: "Inbox").label }
+
+    /// 输出每个候选“Inbox 目录本身”的真实探测结果与失败原因。
     static func diagnostics() -> String {
-        let fm = FileManager.default
         var lines: [String] = []
-
-        let items: [(String, URL)] = [
-            ("Documents", documentsURL),
-            ("Caches", cachesURL),
-            ("tmp", tmpURL)
-        ]
-
-        for (label, url) in items {
-            var isDir: ObjCBool = false
-            let exists = fm.fileExists(atPath: url.path, isDirectory: &isDir)
-            var writable = false
-            var writeErr = ""
-
-            if exists {
-                let probe = url.appendingPathComponent(
-                    ".wysign-probe-\(UUID().uuidString)"
-                )
-                do {
-                    try Data([1]).write(to: probe, options: .atomic)
-                    writable = true
-                    try? fm.removeItem(at: probe)
-                } catch {
-                    writeErr = (error as NSError).localizedDescription
-                }
+        for item in candidates(for: "Inbox") {
+            do {
+                try verifyDirectoryUsable(item.url)
+                lines.append("\(item.label): OK")
+            } catch {
+                let ns = error as NSError
+                lines.append("\(item.label): FAIL \(ns.domain) \(ns.code) \(ns.localizedDescription)")
             }
-
-            var line = "\(label): exists=\(exists) isDir=\(isDir.boolValue) writable=\(writable)"
-            if !writeErr.isEmpty { line += " err=\(writeErr)" }
-            line += "\n  path=\(url.path)"
-            lines.append(line)
         }
-
-        lines.append("activeRoot=\(rootKind.rawValue)")
+        let active = resolve(name: "Inbox")
+        lines.append("active=\(active.label) path=\(active.url.path)")
         return lines.joined(separator: "\n")
     }
 }
