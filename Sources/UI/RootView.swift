@@ -5,17 +5,21 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $state.selectedTab) {
-            SignScreen()
-                .tabItem { Label("签名", systemImage: "signature") }
+            LibraryView()
+                .tabItem { Label("资源", systemImage: "tray.full.fill") }
                 .tag(0)
-
-            CertScreens()
-                .tabItem { Label("证书", systemImage: "key.fill") }
-                .tag(1)
 
             SignedListView()
                 .tabItem { Label("已签名", systemImage: "shippingbox.fill") }
+                .tag(1)
+
+            CertScreens()
+                .tabItem { Label("证书", systemImage: "key.fill") }
                 .tag(2)
+
+            SettingsView()
+                .tabItem { Label("设置", systemImage: "gearshape.fill") }
+                .tag(3)
         }
         .alert("出错了", isPresented: Binding(
             get: { state.errorMessage != nil },

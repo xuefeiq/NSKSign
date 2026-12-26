@@ -1,0 +1,219 @@
+import SwiftUI
+
+/// 底部第 1 个 Tab：资源（收件箱里的 IPA）。
+/// 点 IPA 进入签名配置页；支持导入、分享、删除。
+struct LibraryView: View {
+    @EnvironmentObject var state: AppState
+
+    @State private var items: [IPALibraryItem] = []
+    @State private var path = NavigationPath()
+    @State private var searchText = ""
+    @State private var importing = false
+    @State private var shareURL: URL?
+
+    private var filtered: [IPALibraryItem] {
+        let q = searchText.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return items }
+        return items.filter {
+            $0.displayName.localizedCaseInsensitiveContains(q)
+            || $0.bundleID.localizedCaseInsensitiveContains(q)
+            || $0.fileName.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if items.isEmpty {
+                    emptySection
+                } else {
+                    ForEach(filtered) { item in
+                        NavigationLink(value: item.url) {
+                            LibraryRow(item: item)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                delete(item)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                            Button {
+                                shareURL = item.url
+                            } label: {
+                                Label("分享", systemImage: "square.and.arrow.up")
+                            }
+                            .tint(.blue)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("资源")
+            .searchable(text: $searchText, prompt: "搜索 App / Bundle ID")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        importFile()
+                    } label: {
+                        if importing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("导入", systemImage: "plus")
+                        }
+                    }
+                    .disabled(importing)
+                }
+            }
+            .navigationDestination(for: URL.self) { url in
+                SignConfigView(ipaURL: url)
+            }
+            .onAppear { reload() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                reload()
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { shareURL != nil },
+            set: { if !$0 { shareURL = nil } }
+        )) {
+            if let url = shareURL { ShareSheet(urls: [url]) }
+        }
+        .onChange(of: state.pickedIPA) { url in
+            // 从微信/文件 App 用「用其他应用打开」导入后，直接进签名配置页
+            guard let url else { return }
+            reload()
+            path.append(url)
+            state.pickedIPA = nil
+        }
+    }
+
+    private var emptySection: some View {
+        Section {
+            VStack(spacing: 12) {
+                Image(systemName: "tray")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.secondary)
+                Text("还没有 IPA")
+                    .font(.headline)
+                Text("点右上角「导入」选择 IPA，或在微信/文件 App 里用「用其他应用打开」发到无忧签。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button {
+                    importFile()
+                } label: {
+                    Label("导入 IPA", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+        }
+    }
+
+    private func reload() {
+        let urls = InboxStore.list(exts: ["ipa"])
+        Task.detached {
+            let mapped = urls.map { IPALibraryItem(url: $0) }
+            await MainActor.run { items = mapped }
+        }
+    }
+
+    private func importFile() {
+        importing = true
+        DocumentPicker.present(onImporting: { importing = true }) { result in
+            importing = false
+            switch result {
+            case .success(let url):
+                let ext = url.pathExtension.lowercased()
+                if ext == "ipa" {
+                    reload()
+                } else {
+                    // p12 / mobileprovision 等交给 AppState 跳到证书流程
+                    state.classifyImportedFile(url)
+                }
+            case .failure(let err):
+                if !(err is DocumentPickerCancellation) {
+                    state.errorMessage = err.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func delete(_ item: IPALibraryItem) {
+        try? FileManager.default.removeItem(at: item.url)
+        reload()
+    }
+}
+
+private struct LibraryRow: View {
+    let item: IPALibraryItem
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIconTile(initial: item.initial, colorHex: IPALibraryItem.palette[item.tintIndex])
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.displayName)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Text(summaryLine)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if !item.bundleID.isEmpty {
+                    Text(item.bundleID)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                Text(item.fileName)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var summaryLine: String {
+        var parts: [String] = []
+        if !item.version.isEmpty { parts.append("V\(item.version)") }
+        parts.append(item.sizeText)
+        return parts.joined(separator: " | ")
+    }
+}
+
+/// 没有真实图标资源时的首字母色块。
+struct AppIconTile: View {
+    let initial: String
+    let colorHex: String
+    var size: CGFloat = 46
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+            .fill(Color(hex: colorHex))
+            .frame(width: size, height: size)
+            .overlay {
+                Text(initial)
+                    .font(.system(size: size * 0.44, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let r, g, b: UInt64
+        switch hex.count {
+        case 6:
+            (r, g, b) = ((int >> 16) & 0xFF, (int >> 8) & 0xFF, int & 0xFF)
+        default:
+            (r, g, b) = (59, 130, 246)
+        }
+        self.init(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+    }
+}

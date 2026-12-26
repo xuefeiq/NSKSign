@@ -1,9 +1,9 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SignedListView: View {
     @EnvironmentObject var state: AppState
-    @Environment(\.openURL) private var openURL
+
+    @State private var shareURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -15,7 +15,7 @@ struct SignedListView: View {
                                 .font(.largeTitle)
                                 .foregroundStyle(.secondary)
                             Text("还没有签过包").font(.headline)
-                            Text("到「签名」页选一个 IPA 开始")
+                            Text("到「资源」页点一个 IPA，配置后开始签名")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -27,13 +27,19 @@ struct SignedListView: View {
                         ForEach(state.signed) { rec in
                             SignedRow(record: rec)
                                 .contentShape(Rectangle())
-                                .onTapGesture { install(rec) }
-                                .swipeActions {
+                                .onTapGesture { share(rec) }
+                                .swipeActions(edge: .trailing) {
                                     Button(role: .destructive) {
                                         state.deleteSigned(rec)
                                     } label: {
                                         Label("删除", systemImage: "trash")
                                     }
+                                    Button {
+                                        share(rec)
+                                    } label: {
+                                        Label("分享/安装", systemImage: "square.and.arrow.up")
+                                    }
+                                    .tint(.blue)
                                 }
                         }
                     }
@@ -51,16 +57,23 @@ struct SignedListView: View {
                 }
             }
         }
-    }
-
-    private func install(_ rec: SignedRecord) {
-        guard let urlString = state.makeInstallURL(for: rec),
-              let url = URL(string: urlString) else { return }
-        openURL(url) { accepted in
-            if !accepted {
-                state.errorMessage = "无法打开安装链接。请确认本 App 在前台时再点一次。"
+        .sheet(isPresented: Binding(
+            get: { shareURL != nil },
+            set: { if !$0 { shareURL = nil } }
+        )) {
+            if let url = shareURL {
+                ShareSheet(urls: [url])
             }
         }
+    }
+
+    private func share(_ rec: SignedRecord) {
+        let url = state.signedIPAURL(rec)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            state.errorMessage = "成品文件已丢失，请重新签名"
+            return
+        }
+        shareURL = url
     }
 }
 
@@ -72,7 +85,7 @@ struct SignedRow: View {
             HStack {
                 Text(record.title).font(.headline)
                 Spacer()
-                Image(systemName: "arrow.down.circle")
+                Image(systemName: "square.and.arrow.up")
                     .foregroundStyle(.tint)
             }
             Text(record.bundleID)

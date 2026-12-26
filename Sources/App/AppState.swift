@@ -26,6 +26,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var importPrefillProfile: URL?
     @Published var openCertImport = false
 
+    /// 最近一次签名成功的成品，供签名配置页自动弹分享。
+    @Published var lastSigned: SignedRecord?
+
     // MARK: 服务
 
     private let fm = FileManager.default
@@ -174,8 +177,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     self.busy = false
                     self.progress = 1
                     self.statusText = "签名完成"
+                    self.lastSigned = record
                     self.reload()
-                    _ = record
                 }
             } catch {
                 await MainActor.run {
@@ -261,13 +264,79 @@ final class AppState: ObservableObject, @unchecked Sendable {
         case "p12", "pfx":
             importPrefillP12 = url
             openCertImport = true
-            selectedTab = 1
+            selectedTab = 2
         case "mobileprovision":
             importPrefillProfile = url
             openCertImport = true
-            selectedTab = 1
+            selectedTab = 2
         default:
             errorMessage = "暂不支持的文件类型：\(url.lastPathComponent)"
+        }
+    }
+
+    // MARK: - 统一导入归类 / 成品导出 / 缓存清理
+
+    /// 设置页、资源页手动选文件后的归类（DocumentPicker 已把文件复制进 Inbox）。
+    func classifyImportedFile(_ url: URL) {
+        switch url.pathExtension.lowercased() {
+        case "ipa":
+            pickedIPA = url
+            selectedTab = 0
+        case "p12", "pfx":
+            importPrefillP12 = url
+            openCertImport = true
+            selectedTab = 2
+        case "mobileprovision":
+            importPrefillProfile = url
+            openCertImport = true
+            selectedTab = 2
+        default:
+            errorMessage = "不支持的文件类型：\(url.lastPathComponent)（仅支持 ipa / p12 / mobileprovision）"
+        }
+    }
+
+    func signedIPAURL(_ record: SignedRecord) -> URL {
+        signedStore.ipaURL(for: record)
+    }
+
+    /// 可安全清理的临时文件大小：签名 work 目录 + 本 App 产生的 input-/import- 临时项。
+    func cacheSize() -> Int64 {
+        let fm = FileManager.default
+        var total: Int64 = 0
+
+        if let en = fm.enumerator(at: AppPaths.work, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let u as URL in en {
+                total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+
+        let tmp = fm.temporaryDirectory
+        if let items = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey]) {
+            for u in items where u.lastPathComponent.hasPrefix("import-") || u.lastPathComponent.hasPrefix("input-") {
+                if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    if let en = fm.enumerator(at: u, includingPropertiesForKeys: [.fileSizeKey]) {
+                        for case let f as URL in en {
+                            total += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                        }
+                    }
+                } else {
+                    total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
+            }
+        }
+        return total
+    }
+
+    func clearCaches() {
+        let fm = FileManager.default
+        if let items = try? fm.contentsOfDirectory(at: AppPaths.work, includingPropertiesForKeys: nil) {
+            for u in items { try? fm.removeItem(at: u) }
+        }
+        let tmp = fm.temporaryDirectory
+        if let items = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) {
+            for u in items where u.lastPathComponent.hasPrefix("import-") || u.lastPathComponent.hasPrefix("input-") {
+                try? fm.removeItem(at: u)
+            }
         }
     }
 }
