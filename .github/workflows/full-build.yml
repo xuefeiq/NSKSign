@@ -70,14 +70,14 @@ jobs:
           python3 scripts/gen_appicon.py Sources/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           ls -l Sources/App/Assets.xcassets/AppIcon.appiconset/
           xcodegen generate
-          ls -la NSKSign.xcodeproj/xcshareddata/xcschemes/ || true
+          ls -la WYSign.xcodeproj/xcshareddata/xcschemes/ || true
 
       - name: xcodebuild（不签名）
         run: |
           set +e
           xcodebuild \
-            -project NSKSign.xcodeproj \
-            -scheme NSKSign \
+            -project WYSign.xcodeproj \
+            -scheme WYSign \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \

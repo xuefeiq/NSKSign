@@ -1,6 +1,6 @@
-name: NSKSign
+name: WYSign
 options:
-  bundleIdPrefix: com.nsksign
+  bundleIdPrefix: com.wysign
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -15,11 +15,11 @@ settings:
     CODE_SIGN_STYLE: Automatic
 
 targets:
-  NSKSign:
+  WYSign:
     type: application
     platform: iOS
-    # 必须显式生成共享 scheme，否则 CI 里 xcodebuild -scheme NSKSign 会报
-    # "does not contain a scheme named NSKSign"（XcodeGen 默认不生成 scheme）
+    # 必须显式生成共享 scheme，否则 CI 里 xcodebuild -scheme WYSign 会报
+    # "does not contain a scheme named WYSign"（XcodeGen 默认不生成 scheme）
     scheme:
       gatherCoverageData: false
     sources:
@@ -28,11 +28,11 @@ targets:
         buildPhase: none
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nsksign.app
-        # 产物/可执行文件名（避开与全能签 NSKSign.app 同名）；桌面显示名仍是无忧签
+        PRODUCT_BUNDLE_IDENTIFIER: com.wysign.app
+        # 产物/可执行文件名（避开与全能签主程序同名）；桌面显示名仍是无忧签
         PRODUCT_NAME: WYSign
         # Swift 访问 ObjC 门面（ZSignBridge）的桥接头
-        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/Bridge/NSKSign-Bridging-Header.h"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/Bridge/WYSign-Bridging-Header.h"
         # 应用图标（Assets.xcassets/AppIcon.appiconset，由 scripts/gen_appicon.py 生成）
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

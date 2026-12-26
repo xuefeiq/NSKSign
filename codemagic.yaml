@@ -6,7 +6,7 @@
 #
 # 用法：
 #   1. 用 GitHub 账号登录 https://codemagic.io
-#   2. Add application → 选 xuefeiq/NSKSign
+#   2. Add application → 选 xuefeiq/WYSign
 #   3. 选 “Configuration as code”，它会自动读本文件
 #   4. Start new build → 选 swift-typecheck 或 full-build
 
@@ -56,8 +56,8 @@ workflows:
       - name: 编译 App
         script: |
           xcodebuild \
-            -project NSKSign.xcodeproj \
-            -scheme NSKSign \
+            -project WYSign.xcodeproj \
+            -scheme WYSign \
             -configuration Debug \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \

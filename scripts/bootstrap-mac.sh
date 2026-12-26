@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 echo "=========================================="
-echo " NSKSign 云 Mac 上机脚本"
+echo " WYSign 云 Mac 上机脚本"
 echo " 工作目录：$ROOT"
 echo "=========================================="
 echo ""
@@ -47,7 +47,7 @@ echo ""
 # ---------- 4. 生成工程 ----------
 echo "==> [4/5] 生成 Xcode 工程"
 xcodegen generate
-ls -d NSKSign.xcodeproj
+ls -d WYSign.xcodeproj
 
 echo ""
 # ---------- 5. 编译 ----------
@@ -55,8 +55,8 @@ echo "==> [5/5] 编译 App（不签名，只为看能不能过）"
 mkdir -p build
 set +e
 xcodebuild \
-  -project NSKSign.xcodeproj \
-  -scheme NSKSign \
+  -project WYSign.xcodeproj \
+  -scheme WYSign \
   -configuration Debug \
   -sdk iphoneos \
   -destination 'generic/platform=iOS' \
@@ -78,7 +78,7 @@ fi
 
 echo ""
 echo "✅ 编译通过"
-APP="$(find build/DerivedData/Build/Products -name 'NSKSign.app' -maxdepth 4 | head -1)"
+APP="$(find build/DerivedData/Build/Products -name 'WYSign.app' -maxdepth 4 | head -1)"
 echo "  产物：$APP"
 echo ""
 echo "下一步：把 Xcode 签名配置改成你自己的 Apple ID 开发证书，然后真机运行。"
