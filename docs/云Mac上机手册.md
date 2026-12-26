@@ -53,8 +53,8 @@ xcrun --sdk iphoneos --show-sdk-version
 仓库是 public，不需要配凭证：
 
 ```bash
-git clone https://github.com/xuefeiq/NSKSign.git
-cd NSKSign
+git clone https://github.com/xuefeiq/WYSign.git
+cd WYSign
 ```
 
 ### 第 3 步：一键跑
@@ -72,9 +72,9 @@ chmod +x scripts/*.sh
 
 编译通过只证明代码能过。要能装到手机上，得在 Xcode 里：
 
-1. 打开 `NSKSign.xcodeproj`
+1. 打开 `WYSign.xcodeproj`
 2. Signing & Capabilities → Team 选你的 Apple ID
-3. Bundle Identifier 改成你自己的（如 `com.你的名字.nsksign`）
+3. Bundle Identifier 改成你自己的（如 `com.你的名字.wysign`）
 4. 连真机，Run
 
 ---
@@ -138,4 +138,4 @@ if (!asset.SignFolder(appDir, entPath)) { ... }
 | `libtool: file not found` | 某个 `.o` 没生成 | 往上翻编译日志找第一个失败的文件 |
 | 链接报 `zsig_sign_folder` 未定义 | wrapper 没编进去 | 跑 `nm Vendor/libzsign.a \| grep zsig` 确认 |
 | 链接报 openssl 符号重复 | 静态库重复链接 | 确认 `OTHER_LDFLAGS` 只 `-force_load` 一次 |
-| Xcode 报 `Signing for "NSKSign" requires a development team` | 没配签名 | 脚本已加 `CODE_SIGNING_ALLOWED=NO`，真机跑时再配 |
+| Xcode 报 `Signing for "WYSign" requires a development team` | 没配签名 | 脚本已加 `CODE_SIGNING_ALLOWED=NO`，真机跑时再配 |

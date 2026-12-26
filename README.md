@@ -1,4 +1,4 @@
-# NSKSign 客户端（iOS）
+# WYSign 客户端（iOS）
 
 手机端 IPA 签名工具。两种签名通道，统一签名内核。
 
@@ -18,7 +18,7 @@
 client-ios/
 ├── project.yml                  XcodeGen 工程定义（iOS 16.0）
 ├── Sources/
-│   ├── App/                     NSKSignApp、AppState
+│   ├── App/                     WYSignApp、AppState
 │   ├── UI/                      RootView、SignScreen、CertScreens、SignedListView
 │   ├── Core/
 │   │   ├── Models/              CertBundle、UDIDValidator
@@ -43,7 +43,7 @@ client-ios/
 # 2. 生成工程并打开
 brew install xcodegen
 xcodegen generate
-open NSKSign.xcodeproj
+open WYSign.xcodeproj
 ```
 
 ## 关键设计

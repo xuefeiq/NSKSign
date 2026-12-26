@@ -1,7 +1,7 @@
 # A 线：Windows 端 6 处修复 → Swift 端同步记录
 
 > 背景：M1 在 Windows 用纯 Python 签名器 `tools/sign_ipa.py` 对齐「全能签」成功包，
-> 逐字节修掉 6 处差异后真机安装成功。iOS 客户端（NSKSign）走的是内嵌 zsign
+> 逐字节修掉 6 处差异后真机安装成功。iOS 客户端（WYSign）走的是内嵌 zsign
 > 静态库（`ZSignAsset` + `ZBundle`）路线。本文逐条说明这 6 点在 zsign 里是什么状态、
 > Swift 端需要改什么。
 
@@ -43,13 +43,13 @@
 7. **`project.yml`**：`HEADER_SEARCH_PATHS` 增加 `$(SRCROOT)/Vendor/include/zsign`。
 8. **`.github/workflows/full-build.yml`（新增）**：云 Mac 完整构建 workflow——
    编 OpenSSL+zsign → `xcodegen generate` → `xcodebuild`（`CODE_SIGNING_ALLOWED=NO`）→
-   打成 `NSKSign-unsigned.ipa` → 传 artifact + 发布 GitHub Release（公开可下载）。
+   打成 `WYSign-unsigned.ipa` → 传 artifact + 发布 GitHub Release（公开可下载）。
    拿到 unsigned IPA 后回 Windows 用 `tools/sign_ipa.py` + 企业证书签名即可 OTA 装机。
 
 ## 三、还没验证的
 
 - zsig_wrapper.cpp 对真实 zsign 头文件的编译，需要等云 Mac runner 出结果。
-- `xcodebuild` 出来的 NSKSign.app 若带 `Frameworks/*.dylib`（例如 Swift 标准库），
+- `xcodebuild` 出来的 WYSign.app 若带 `Frameworks/*.dylib`（例如 Swift 标准库），
   Windows 端 `tools/sign_ipa.py` 目前把非 bundle 的 Mach-O 当主 App 一部分签，
   需要补 dylib 独立签名（identifier = LC_ID_DYLIB 名、无 entitlements）。
   iOS 16 起 Swift 运行时在系统里，若 build 产物没有 Frameworks，则可直接签。
