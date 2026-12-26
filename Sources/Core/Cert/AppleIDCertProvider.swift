@@ -48,7 +48,7 @@ struct AppleIDCertProvider: CertProvider {
         let deviceID = try await dev.registerDevice(udid: context.udid, name: "iPhone")
 
         // 3. 创建 / 复用 AppID
-        let bundleID = context.bundleID ?? (try IPAArchive.currentBundleID(of: context.ipaURL))
+        let bundleID = try context.bundleID ?? IPAArchive.currentBundleID(of: context.ipaURL)
         let appIDID = try await dev.ensureAppID(bundleID: bundleID,
                                                 name: context.displayName ?? bundleID)
 
@@ -100,18 +100,22 @@ struct AppleDeveloperAPI {
     let session: AppleIDAuthSession
 
     func requestDevelopmentCertificate(csrPEM: String) async throws -> Data {
+        _ = csrPEM
         throw CertError.notImplemented("申请开发证书")
     }
 
     func registerDevice(udid: String, name: String) async throws -> String {
+        _ = (udid, name)
         throw CertError.notImplemented("注册设备")
     }
 
     func ensureAppID(bundleID: String, name: String) async throws -> String {
+        _ = (bundleID, name)
         throw CertError.notImplemented("创建 AppID")
     }
 
     func downloadProfile(appIDID: String, deviceIDs: [String]) async throws -> Data {
+        _ = (appIDID, deviceIDs)
         throw CertError.notImplemented("下载描述文件")
     }
 }
@@ -124,10 +128,12 @@ enum RSASigner {
     }
 
     static func makeCSR(keyPair: KeyPair, commonName: String) throws -> String {
+        _ = (keyPair, commonName)
         throw CertError.notImplemented("生成 CSR")
     }
 
     static func packageP12(keyPair: KeyPair, certificateDER: Data, password: String) throws -> Data {
+        _ = (keyPair, certificateDER, password)
         throw CertError.notImplemented("合成 p12")
     }
 }

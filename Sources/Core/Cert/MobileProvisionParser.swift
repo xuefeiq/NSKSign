@@ -54,15 +54,12 @@ enum MobileProvisionParser {
         let ents = dict["Entitlements"] as? [String: Any] ?? [:]
 
         // application-identifier 形如 "ABCDE12345.com.foo.bar"
+        // 只在 TeamIdentifier 缺失时，用它的前缀做兜底
         var teamID = (dict["TeamIdentifier"] as? [String])?.first ?? ""
-        var bundlePrefix = ""
         if let appID = ents["application-identifier"] as? String {
             let parts = appID.split(separator: ".", maxSplits: 1)
             if teamID.isEmpty, let first = parts.first {
                 teamID = String(first)
-            }
-            if parts.count > 1 {
-                bundlePrefix = String(parts[1])
             }
         }
 
