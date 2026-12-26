@@ -8,9 +8,11 @@ import UniformTypeIdentifiers
 /// 2. 部分 iOS 版本对 allowedContentTypes 匹配严格，ipa / p12 / mobileprovision 会被置灰。
 /// 这里只传根类型 `.item`（public.item）——除文件夹外任何文件都不会被过滤置灰。
 /// 选完后系统（asCopy: true）把文件拷给 App，我们再复制进 Documents/Inbox 永久目录。
+/// 复制在后台线程执行（文件提供程序 / iCloud 下载可能耗时），并通过 onImporting 通知 UI 显示进度。
 enum DocumentPicker {
 
-    static func present(completion: @escaping (Result<URL, Error>) -> Void) {
+    static func present(onImporting: (() -> Void)? = nil,
+                        completion: @escaping (Result<URL, Error>) -> Void) {
         DispatchQueue.main.async {
             guard let top = topViewController() else {
                 completion(.failure(PickerError.noPresenter))
@@ -19,7 +21,7 @@ enum DocumentPicker {
 
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
             picker.allowsMultipleSelection = false
-            let holder = PickerDelegateHolder(completion: completion)
+            let holder = PickerDelegateHolder(onImporting: onImporting, completion: completion)
             retainHolder(holder)
             picker.delegate = holder
 
@@ -60,18 +62,21 @@ enum DocumentPicker {
             switch self {
             case .noPresenter: return "暂时无法弹出文件选择器，请回到桌面重进无忧签再试"
             case .emptySelection: return "没有拿到选中的文件"
-            case .copyFailed(let m): return "复制文件到无忧签失败：\(m)"
+            case .copyFailed(let m): return m
             }
         }
     }
 }
 
-/// 不能加 private，因为直接作为 UIDocumentPickerDelegate 实例被 delegate 属性引用
+/// 不能加 private，因为下面要在 extension 里遵守 UIDocumentPickerDelegate
 final class PickerDelegateHolder: NSObject, UIDocumentPickerDelegate {
     private let completion: (Result<URL, Error>) -> Void
+    private let onImporting: (() -> Void)?
     private var finished = false
 
-    init(completion: @escaping (Result<URL, Error>) -> Void) {
+    init(onImporting: (() -> Void)?,
+         completion: @escaping (Result<URL, Error>) -> Void) {
+        self.onImporting = onImporting
         self.completion = completion
         super.init()
     }
@@ -91,14 +96,24 @@ final class PickerDelegateHolder: NSObject, UIDocumentPickerDelegate {
             finish(.failure(DocumentPicker.PickerError.emptySelection))
             return
         }
-        let accessed = src.startAccessingSecurityScopedResource()
-        defer { if accessed { src.stopAccessingSecurityScopedResource() } }
 
-        do {
-            let dest = try InboxStore.copyIntoInbox(src)
-            finish(.success(dest))
-        } catch {
-            finish(.failure(DocumentPicker.PickerError.copyFailed(error.localizedDescription)))
+        // 先在主线程拿到安全作用域；复制可能涉及文件提供程序下载，放后台执行。
+        let accessed = src.startAccessingSecurityScopedResource()
+        DispatchQueue.main.async { [onImporting] in onImporting?() }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer { if accessed { src.stopAccessingSecurityScopedResource() } }
+            do {
+                let dest = try InboxStore.copyIntoInbox(src)
+                DispatchQueue.main.async {
+                    self?.finish(.success(dest))
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                DispatchQueue.main.async {
+                    self?.finish(.failure(DocumentPicker.PickerError.copyFailed(message)))
+                }
+            }
         }
     }
 

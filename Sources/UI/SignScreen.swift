@@ -7,6 +7,7 @@ struct SignScreen: View {
     @State private var bundleIDOverride = ""
     @State private var displayNameOverride = ""
     @State private var inboxIPAs: [URL] = []
+    @State private var importing = false
 
     private var ipaBinding: Binding<URL?> {
         Binding(get: { state.pickedIPA }, set: { state.pickedIPA = $0 })
@@ -17,10 +18,13 @@ struct SignScreen: View {
             Form {
                 Section {
                     Button {
-                        DocumentPicker.present { result in
+                        importing = false
+                        DocumentPicker.present(onImporting: { importing = true }) { result in
+                            importing = false
                             switch result {
                             case .success(let url):
                                 state.pickedIPA = url
+                                refreshInbox()
                             case .failure(let err):
                                 if !(err is DocumentPickerCancellation) {
                                     state.errorMessage = err.localizedDescription
@@ -28,7 +32,10 @@ struct SignScreen: View {
                             }
                         }
                     } label: {
-                        Label("从文件选一个 .ipa", systemImage: "doc.badge.plus")
+                        HStack(spacing: 8) {
+                            if importing { ProgressView().controlSize(.small) }
+                            Label(importing ? "正在导入文件…" : "从文件选一个 .ipa", systemImage: "doc.badge.plus")
+                        }
                     }
 
                     if let ipa = ipaBinding.wrappedValue {
