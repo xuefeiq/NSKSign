@@ -31,6 +31,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.nsksign.app
         # Swift 访问 ObjC 门面（ZSignBridge）的桥接头
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/Bridge/NSKSign-Bridging-Header.h"
+        # 应用图标（Assets.xcassets/AppIcon.appiconset，由 scripts/gen_appicon.py 生成）
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         # 桌面显示名：中文名「无忧签」（工程/包名/Bundle ID 仍用 NSKSign，不用改）

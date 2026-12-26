@@ -66,6 +66,9 @@ jobs:
 
       - name: 生成 Xcode 工程
         run: |
+          # 纯标准库生成 1024 应用图标（仓库只存脚本，不存二进制）
+          python3 scripts/gen_appicon.py Sources/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          ls -l Sources/App/Assets.xcassets/AppIcon.appiconset/
           xcodegen generate
           ls -la NSKSign.xcodeproj/xcshareddata/xcschemes/ || true
 
@@ -105,6 +108,9 @@ jobs:
           ls -l NSKSign-unsigned.ipa
           shasum -a 256 NSKSign-unsigned.ipa | tee NSKSign-unsigned.ipa.sha256
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          echo "--- icon / assets ---"
+          ls -la "$APP" | grep -Ei 'AppIcon|Assets.car' || echo "(!! no AppIcon/Assets.car)"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$APP/Info.plist" 2>/dev/null | head -20 || true
           echo "--- Frameworks? ---"
           ls -la "$APP/Frameworks" 2>/dev/null || echo "(no Frameworks dir)"
           echo "--- top files ---"
