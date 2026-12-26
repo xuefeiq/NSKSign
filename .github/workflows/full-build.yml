@@ -23,8 +23,20 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-latest
+    # 双池抢跑：公开仓库有两个 macOS 池
+    #   macos-15-intel → Intel 4核/14GB（通常比 M1 池空）
+    #   macos-latest   → Apple Silicon M1 3核/7GB（队列更长）
+    # 哪个先分到机器就先构建；两个 job 各自产出一份 unsigned IPA。
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            tag_suffix: intel
+          - runner: macos-latest
+            tag_suffix: arm64
     steps:
       - uses: actions/checkout@v4
 
@@ -71,7 +83,7 @@ jobs:
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NSKSign-unsigned-ipa
+          name: NSKSign-unsigned-ipa-${{ matrix.tag_suffix }}
           path: |
             NSKSign-unsigned.ipa
             NSKSign-unsigned.ipa.sha256
@@ -80,8 +92,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="nsksign-app-build-${{ github.run_number }}"
+          TAG="nsksign-app-build-${{ github.run_number }}-${{ matrix.tag_suffix }}"
           gh release create "$TAG" NSKSign-unsigned.ipa NSKSign-unsigned.ipa.sha256 \
-            --title "NSKSign unsigned app build ${{ github.run_number }}" \
+            --title "NSKSign unsigned app build ${{ github.run_number }} (${{ matrix.tag_suffix }})" \
             --notes "CI 构建的未签名 NSKSign.app（commit ${{ github.sha }}）。用 tools/sign_ipa.py + 企业证书签名后 OTA 安装。" \
             --latest=false
