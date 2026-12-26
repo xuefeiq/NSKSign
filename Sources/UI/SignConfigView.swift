@@ -100,7 +100,7 @@ struct SignConfigView: View {
         }
         .navigationTitle("签名配置")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear(loadMeta)
+        .onAppear { loadMeta() }
         .onChange(of: state.lastSigned?.id) { _ in
             guard pendingSign, let rec = state.lastSigned else { return }
             pendingSign = false

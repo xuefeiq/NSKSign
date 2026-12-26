@@ -50,7 +50,7 @@ struct LibraryView: View {
             .navigationTitle("资源")
             .searchable(text: $searchText, prompt: "搜索 App / Bundle ID")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         importFile()
                     } label: {
