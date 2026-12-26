@@ -105,38 +105,15 @@ struct ImportCertSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Button {
-                        pickFile { url in
-                            p12URL = url
-                        }
-                    } label: {
-                        Label(p12URL?.lastPathComponent ?? "选择 .p12 文件",
-                              systemImage: "key.horizontal")
+                    CertFileRow(icon: "key.horizontal",
+                                placeholder: "选择 .p12 文件",
+                                url: p12URL) {
+                        pickFile { p12URL = $0 }
                     }
-                    if let p = p12URL {
-                        HStack {
-                            Text("已选").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(InboxStore.fileSizeText(p)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
-                    }
-
-                    Button {
-                        pickFile { url in
-                            profileURL = url
-                        }
-                    } label: {
-                        Label(profileURL?.lastPathComponent ?? "选择 .mobileprovision 文件",
-                              systemImage: "doc.text")
-                    }
-                    if let pr = profileURL {
-                        HStack {
-                            Text("已选").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(InboxStore.fileSizeText(pr)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
+                    CertFileRow(icon: "doc.text",
+                                placeholder: "选择 .mobileprovision 文件",
+                                url: profileURL) {
+                        pickFile { profileURL = $0 }
                     }
                 } header: {
                     Text("证书文件")
@@ -226,6 +203,41 @@ struct ImportCertSheet: View {
 
     private func refreshInbox() {
         inboxFiles = InboxStore.list(exts: ["p12", "pfx", "mobileprovision"])
+    }
+}
+
+/// 证书导入页的文件选择行：文件名在左；大小与“已选”统一放到右侧，
+/// 从右向左依次为「已选 / 大小」，未选择时右侧显示进入箭头。
+private struct CertFileRow: View {
+    let icon: String
+    let placeholder: String
+    let url: URL?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(.blue)
+                    .frame(width: 22)
+                Text(url?.lastPathComponent ?? placeholder)
+                    .lineLimit(1)
+                    .foregroundStyle(url == nil ? Color.secondary : Color.primary)
+                Spacer(minLength: 8)
+                if let url {
+                    Text(InboxStore.fileSizeText(url))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("已选")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.blue)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
     }
 }
 
