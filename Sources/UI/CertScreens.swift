@@ -20,7 +20,7 @@ struct CertScreens: View {
                         Label("Apple ID 自签", systemImage: "person.crop.circle.badge.checkmark")
                     }
                 } footer: {
-                    Text("导入证书全程不联网；Apple ID 自签需联网向苹果申请证书（M2）。")
+                    Text("导入证书全程不联网；也可在微信里用“其他应用打开”把 p12 / 描述文件直接发到无忧签。")
                 }
 
                 Section("已有证书（\(state.certs.count)）") {
@@ -40,10 +40,21 @@ struct CertScreens: View {
                 }
             }
             .navigationTitle("证书")
+            .onAppear { consumeOpenImportFlag() }
+            .onChange(of: state.openCertImport) { newValue in
+                if newValue { consumeOpenImportFlag() }
+            }
             .sheet(isPresented: $showingImport) {
                 ImportCertSheet()
                     .environmentObject(state)
             }
+        }
+    }
+
+    private func consumeOpenImportFlag() {
+        if state.openCertImport {
+            state.openCertImport = false
+            showingImport = true
         }
     }
 }
@@ -86,24 +97,72 @@ struct ImportCertSheet: View {
     @State private var profileURL: URL?
     @State private var password = ""
     @State private var alias = ""
-    @State private var pickingP12 = false
-    @State private var pickingProfile = false
+    @State private var localError: String?
+    @State private var inboxFiles: [URL] = []
+    @State private var prefilled = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("证书文件") {
+                Section {
                     Button {
-                        pickingP12 = true
+                        pickFile { url in
+                            p12URL = url
+                        }
                     } label: {
                         Label(p12URL?.lastPathComponent ?? "选择 .p12 文件",
                               systemImage: "key.horizontal")
                     }
+                    if let p = p12URL {
+                        HStack {
+                            Text("已选").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(InboxStore.fileSizeText(p)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                    }
+
                     Button {
-                        pickingProfile = true
+                        pickFile { url in
+                            profileURL = url
+                        }
                     } label: {
                         Label(profileURL?.lastPathComponent ?? "选择 .mobileprovision 文件",
                               systemImage: "doc.text")
+                    }
+                    if let pr = profileURL {
+                        HStack {
+                            Text("已选").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(InboxStore.fileSizeText(pr)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                    }
+                } header: {
+                    Text("证书文件")
+                } footer: {
+                    Text("按钮已换成系统原生选择器，不会再因格式置灰。也可以从下面「收件箱文件」列表里直接点选。")
+                        .font(.caption)
+                }
+
+                if !inboxFiles.isEmpty {
+                    Section("收件箱文件（点选填入）") {
+                        ForEach(inboxFiles, id: \.self) { url in
+                            let isP12 = ["p12", "pfx"].contains(url.pathExtension.lowercased())
+                            Button {
+                                if isP12 { p12URL = url } else { profileURL = url }
+                            } label: {
+                                HStack {
+                                    Image(systemName: isP12 ? "key" : "doc.badge.gearshape")
+                                        .foregroundStyle(.blue)
+                                    Text(url.lastPathComponent).lineLimit(2)
+                                    Spacer()
+                                    Text(isP12 ? "作为 p12" : "作为描述文件")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -129,13 +188,44 @@ struct ImportCertSheet: View {
                     Button("取消") { dismiss() }
                 }
             }
-            .fileImporter(isPresented: $pickingP12, allowedContentTypes: PickerTypes.p12) { r in
-                if case .success(let u) = r { _ = u.startAccessingSecurityScopedResource(); p12URL = u }
+            .onAppear {
+                if !prefilled {
+                    prefilled = true
+                    if p12URL == nil { p12URL = state.importPrefillP12 }
+                    if profileURL == nil { profileURL = state.importPrefillProfile }
+                }
+                refreshInbox()
             }
-            .fileImporter(isPresented: $pickingProfile, allowedContentTypes: PickerTypes.provision) { r in
-                if case .success(let u) = r { _ = u.startAccessingSecurityScopedResource(); profileURL = u }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                refreshInbox()
+            }
+            // sheet 内独立 alert，绝不静默吞错误
+            .alert("提示", isPresented: Binding(
+                get: { localError != nil },
+                set: { if !$0 { localError = nil } }
+            )) {
+                Button("知道了", role: .cancel) { localError = nil }
+            } message: {
+                Text(localError ?? "")
             }
         }
+    }
+
+    private func pickFile(onPicked: @escaping (URL) -> Void) {
+        DocumentPicker.present { result in
+            switch result {
+            case .success(let url):
+                onPicked(url)
+            case .failure(let err):
+                if !(err is DocumentPickerCancellation) {
+                    localError = err.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func refreshInbox() {
+        inboxFiles = InboxStore.list(exts: ["p12", "pfx", "mobileprovision"])
     }
 }
 

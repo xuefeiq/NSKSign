@@ -18,6 +18,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var progress: Double = 0
     @Published var errorMessage: String?
 
+    // MARK: 选文件与外部导入（放在全局状态里，切换 Tab / 外部打开都不丢）
+
+    @Published var selectedTab = 0
+    @Published var pickedIPA: URL?
+    @Published var importPrefillP12: URL?
+    @Published var importPrefillProfile: URL?
+    @Published var openCertImport = false
+
     // MARK: 服务
 
     private let fm = FileManager.default
@@ -225,5 +233,40 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func deleteSigned(_ record: SignedRecord) {
         signedStore.delete(record)
         reload()
+    }
+
+    // MARK: 外部文件接收（微信“用其他应用打开”、AirDrop、文件 App 拖入）
+
+    func handleOpenURL(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        Task.detached(priority: .userInitiated) {
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let dest = try InboxStore.copyIntoInbox(url)
+                await MainActor.run { self.routeIncomingFile(dest) }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "接收文件失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func routeIncomingFile(_ url: URL) {
+        switch url.pathExtension.lowercased() {
+        case "ipa":
+            pickedIPA = url
+            selectedTab = 0
+        case "p12", "pfx":
+            importPrefillP12 = url
+            openCertImport = true
+            selectedTab = 1
+        case "mobileprovision":
+            importPrefillProfile = url
+            openCertImport = true
+            selectedTab = 1
+        default:
+            errorMessage = "暂不支持的文件类型：\(url.lastPathComponent)"
+        }
     }
 }

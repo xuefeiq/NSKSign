@@ -10,6 +10,10 @@ struct WYSignApp: App {
             RootView()
                 .environmentObject(state)
                 .onAppear { state.bootstrap() }
+                .onOpenURL { url in
+                    state.bootstrap()
+                    state.handleOpenURL(url)
+                }
         }
     }
 }

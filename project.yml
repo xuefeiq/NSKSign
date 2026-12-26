@@ -68,6 +68,21 @@ targets:
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportsDocumentBrowser: false
+        # 支持微信“用其他应用打开”、AirDrop 直接把 IPA / 证书 / 描述文件发给无忧签
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: IPA Package
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes:
+              - com.apple.itunes.ipa
+              - public.zip-archive
+          - CFBundleTypeName: Provisioning Profile
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes:
+              - com.apple.mobileprovision
+          - CFBundleTypeName: PKCS12 Certificate
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes:
+              - com.rsa.pkcs-12
         # 允许打开 http 本地服务（安装用）
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -97,3 +112,11 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - mobileprovision
+          - UTTypeIdentifier: com.rsa.pkcs-12
+            UTTypeDescription: PKCS12 Certificate
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - p12
+                - pfx

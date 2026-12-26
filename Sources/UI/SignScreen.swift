@@ -4,27 +4,71 @@ import UniformTypeIdentifiers
 struct SignScreen: View {
     @EnvironmentObject var state: AppState
 
-    @State private var ipaURL: URL?
-    @State private var ipaName = ""
-    @State private var showPicker = false
     @State private var bundleIDOverride = ""
     @State private var displayNameOverride = ""
+    @State private var inboxIPAs: [URL] = []
+
+    private var ipaBinding: Binding<URL?> {
+        Binding(get: { state.pickedIPA }, set: { state.pickedIPA = $0 })
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("选择 IPA") {
+                Section {
                     Button {
-                        showPicker = true
+                        DocumentPicker.present { result in
+                            switch result {
+                            case .success(let url):
+                                state.pickedIPA = url
+                            case .failure(let err):
+                                if !(err is DocumentPickerCancellation) {
+                                    state.errorMessage = err.localizedDescription
+                                }
+                            }
+                        }
                     } label: {
-                        Label(ipaName.isEmpty ? "从文件选一个 .ipa" : ipaName,
-                              systemImage: "doc.badge.plus")
+                        Label("从文件选一个 .ipa", systemImage: "doc.badge.plus")
                     }
-                    if ipaURL != nil {
+
+                    if let ipa = ipaBinding.wrappedValue {
+                        HStack {
+                            Text(ipa.lastPathComponent)
+                                .lineLimit(2)
+                            Spacer()
+                            Text(InboxStore.fileSizeText(ipa))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Button("清除选择", role: .destructive) {
-                            ipaURL = nil; ipaName = ""
+                            state.pickedIPA = nil
                         }
                         .font(.footnote)
+                    }
+                } header: {
+                    Text("选择 IPA")
+                } footer: {
+                    Text("点上面按钮直接选文件；也可以在微信里对 IPA 点「用其他应用打开」选无忧签，或在“文件”App 的 我的iPhone/无忧签/Inbox 里放入 IPA 后，从下方列表点选。")
+                        .font(.caption)
+                }
+
+                if !inboxIPAs.isEmpty {
+                    Section("收件箱里的 IPA（点选即用）") {
+                        ForEach(inboxIPAs, id: \.self) { url in
+                            Button {
+                                state.pickedIPA = url
+                            } label: {
+                                HStack {
+                                    Image(systemName: state.pickedIPA == url ? "checkmark.circle.fill" : "doc")
+                                        .foregroundStyle(state.pickedIPA == url ? .blue : .secondary)
+                                    Text(url.lastPathComponent).lineLimit(2)
+                                    Spacer()
+                                    Text(InboxStore.fileSizeText(url))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -72,7 +116,7 @@ struct SignScreen: View {
                             Spacer()
                         }
                     }
-                    .disabled(state.busy || ipaURL == nil || state.selectedCert == nil)
+                    .disabled(state.busy || ipaBinding.wrappedValue == nil || state.selectedCert == nil)
 
                     if state.busy {
                         VStack(alignment: .leading, spacing: 6) {
@@ -84,26 +128,22 @@ struct SignScreen: View {
                 }
             }
             .navigationTitle("签名")
-            .fileImporter(
-                isPresented: $showPicker,
-                allowedContentTypes: PickerTypes.ipa,
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    _ = url.startAccessingSecurityScopedResource()
-                    ipaURL = url
-                    ipaName = url.lastPathComponent
-                case .failure(let err):
-                    state.errorMessage = err.localizedDescription
-                }
+            .onAppear { refreshInbox() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                refreshInbox()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                refreshInbox()
             }
         }
     }
 
+    private func refreshInbox() {
+        inboxIPAs = InboxStore.list(exts: ["ipa"])
+    }
+
     private func startSign() {
-        guard let ipa = ipaURL, let cert = state.selectedCert else { return }
+        guard let ipa = ipaBinding.wrappedValue, let cert = state.selectedCert else { return }
         state.sign(
             ipa: ipa,
             cert: cert,
