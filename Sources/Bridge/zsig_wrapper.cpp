@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include <openssl/err.h>
+
 #include "bundle.h"
 #include "openssl.h"
 
@@ -63,6 +65,7 @@ int zsig_sign_folder(const char *appPath,
     // Init 会自己从 p12 或描述文件的 DeveloperCertificates 里取配对证书。
     // bAdhoc=false、bSHA256Only=false（同时写 SHA1 主 CD + SHA256 备用 CD）、
     // bSingleBinary=false（整个 .app 目录，含 PlugIns/Frameworks）。
+    ERR_clear_error();
     if (!asset.Init("",
                     p12Path,
                     provisionPath,
@@ -71,7 +74,16 @@ int zsig_sign_folder(const char *appPath,
                     false,
                     false,
                     false)) {
-        setError("加载证书或描述文件失败（密码错误 / 证书与描述文件不匹配）");
+        std::string detail;
+        unsigned long e = 0;
+        while ((e = ERR_get_error()) != 0) {
+            char buf[256] = {0};
+            ERR_error_string_n(e, buf, sizeof(buf));
+            if (!detail.empty()) detail += "; ";
+            detail += buf;
+        }
+        if (detail.empty()) detail = "无 OpenSSL 错误详情（请检查描述文件是否有效）";
+        setError("加载证书或描述文件失败 [详情: " + detail + "]");
         return 0;
     }
 

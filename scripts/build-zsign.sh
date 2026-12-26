@@ -13,8 +13,6 @@
 #      与 src/bundle.h（ZBundle），且它们 include "common.h"/"json.h"。
 #      所以把 src/*.h 与 src/common/*.h 平铺复制到 Vendor/include/zsign/，
 #      zsig_wrapper.cpp 里 #include "bundle.h" / "openssl.h" 即可。
-#   3. zsig_wrapper.cpp 不编进 libzsign.a：Xcode 工程会把它直接编进 App target，
-#      两边都编会 duplicate symbol _zsig_sign_folder。
 
 set -euo pipefail
 
@@ -53,8 +51,11 @@ else
 
   make clean >/dev/null 2>&1 || true
   # ios64-xcrun 是 OpenSSL 3.x 自带的 iOS arm64 交叉编译目标
+  # 注意：不能加 no-legacy！很多共享企业证书 p12 的证书袋用 RC2-40 (PBE-SHA1-RC2-40) 加密，
+  # RC2 属于 legacy provider；缺了它 zsign PKCS12_parse 会解不开证书，报「密码错误/不匹配」。
+  # no-shared 下 legacy provider 内建进 libcrypto.a，稍后合成 libzsign.a 由 -force_load 链入 App。
   ./Configure ios64-xcrun \
-      no-shared no-tests no-asm no-legacy \
+      no-shared no-tests no-asm enable-legacy \
       --prefix="$VENDOR/openssl" \
       --openssldir="$VENDOR/openssl" \
       -mios-version-min="$MIN_IOS"
@@ -86,7 +87,7 @@ grep -rnE "bool[[:space:]]+Init\(|SignFolder\(" "$SRC"/openssl.h "$SRC"/bundle.h
 echo ""
 
 # ----------------------------------------------------------------
-# 3. 编译 zsign + minizip/zlib
+# 3. 编译 zsign + minizip/zlib + 包装层
 # ----------------------------------------------------------------
 echo "==> 3/4 编译 zsign"
 rm -rf "$BUILD/obj"
@@ -156,6 +157,13 @@ cp "$SRC"/common/*.h "$VENDOR/include/zsign/"
 cp "$ROOT/Sources/Bridge/zsig_wrapper.h" "$VENDOR/include/zsign/"
 
 echo ""
+echo "== 校验 OpenSSL legacy provider（RC2 等旧 p12 算法依赖它） =="
+if xcrun --sdk iphoneos nm "$VENDOR/libzsign.a" 2>/dev/null | grep -qi "legacy_provider_init"; then
+  echo "  ok：libzsign.a 内含 legacy provider，可解析 RC2 加密的 p12"
+else
+  echo "  !! 警告：未在 libzsign.a 找到 legacy_provider_init 符号"
+fi
+
 echo "完成："
 echo "  $VENDOR/libzsign.a  ($(du -h "$VENDOR/libzsign.a" | cut -f1))"
 echo ""
