@@ -1,5 +1,7 @@
 name: typecheck
 
+# ci-trigger: 2026-12-26 重跑（上一轮 runner 未分配）
+
 concurrency:
   group: tc-${{ github.ref }}
   cancel-in-progress: true
@@ -37,14 +39,15 @@ jobs:
           N=$(grep -cE "(^|: )(fatal )?error: " /tmp/tc.log || true)
           echo "error count: $N"
 
-          # 逐条产出 annotation，外部可直接从 check-runs API 读到
           grep -E "(^|: )(fatal )?error: " /tmp/tc.log | head -50 | while IFS= read -r line; do
             echo "::error::$line"
           done
 
-          if [ "$N" -gt 50 ]; then
-            echo "::warning::还有 $((N-50)) 条错误未展开"
-          fi
+          W=$(grep -cE "(^|: )warning: " /tmp/tc.log || true)
+          echo "warning count: $W"
+          grep -E "(^|: )warning: " /tmp/tc.log | head -20 | while IFS= read -r line; do
+            echo "::warning::$line"
+          done
 
           echo "===== tail ====="
           tail -40 /tmp/tc.log
