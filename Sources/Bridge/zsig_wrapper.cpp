@@ -1,6 +1,6 @@
 //
 //  zsig_wrapper.cpp
-//  NSKSign
+//  WYSign
 //
 //  把 zsign 的 C++ 接口包成纯 C，供 Swift / ObjC++ 调用。
 //

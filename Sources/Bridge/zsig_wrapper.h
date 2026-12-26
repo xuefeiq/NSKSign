@@ -1,6 +1,6 @@
 //
 //  zsig_wrapper.h
-//  NSKSign
+//  WYSign
 //
 //  纯 C 接口，隔离 zsign 的 C++ 依赖。
 //

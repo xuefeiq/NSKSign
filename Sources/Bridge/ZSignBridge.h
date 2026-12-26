@@ -1,6 +1,6 @@
 //
 //  ZSignBridge.h
-//  NSKSign
+//  WYSign
 //
 //  zsign 内核的 Objective-C 门面。Swift 层只依赖这个头文件。
 //

@@ -1,6 +1,6 @@
 //
 //  ZSignBridge.mm
-//  NSKSign
+//  WYSign
 //
 
 #import "ZSignBridge.h"
@@ -110,17 +110,17 @@ static NSData *ExtractSignedContent(PKCS7 *p7) {
     NSFileManager *fm = [NSFileManager defaultManager];
 
     if (![fm fileExistsAtPath:appPath]) {
-        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+        if (error) *error = [NSError errorWithDomain:@"WYSign" code:1
             userInfo:@{NSLocalizedDescriptionKey: @"找不到要签名的 .app 目录"}];
         return NO;
     }
     if (![fm fileExistsAtPath:p12Path]) {
-        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+        if (error) *error = [NSError errorWithDomain:@"WYSign" code:1
             userInfo:@{NSLocalizedDescriptionKey: @"找不到 p12 证书文件"}];
         return NO;
     }
     if (![fm fileExistsAtPath:provisionPath]) {
-        if (error) *error = [NSError errorWithDomain:@"NSKSign" code:1
+        if (error) *error = [NSError errorWithDomain:@"WYSign" code:1
             userInfo:@{NSLocalizedDescriptionKey: @"找不到描述文件"}];
         return NO;
     }
@@ -142,7 +142,7 @@ static NSData *ExtractSignedContent(PKCS7 *p7) {
         const char *msg = zsig_last_error();
         NSString *desc = msg ? [NSString stringWithUTF8String:msg] : @"zsign 签名失败";
         if (desc.length == 0) desc = @"zsign 签名失败";
-        *error = [NSError errorWithDomain:@"NSKSign" code:2
+        *error = [NSError errorWithDomain:@"WYSign" code:2
             userInfo:@{NSLocalizedDescriptionKey: desc}];
     }
     return ok != 0;
