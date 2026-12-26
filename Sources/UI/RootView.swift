@@ -14,7 +14,7 @@ struct RootView: View {
                 .tag(1)
 
             CertScreens()
-                .tabItem { Label("证书", systemImage: "key.fill") }
+                .tabItem { Label("证书", systemImage: "checkmark.seal.fill") }
                 .tag(2)
 
             SettingsView()
