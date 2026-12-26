@@ -1,19 +1,19 @@
 name: typecheck
 
-# macos-13 是 Intel 池，容量比 arm64 宽松；arm64 经常排不上队被取消
+# 说明：GitHub 免费额度的 macOS runner 经常排不上队（15 分钟被取消），
+# 因此改为仅手动触发。日常验证请在云 Mac 上跑 scripts/bootstrap-mac.sh。
+# 想要云端快速体检时，到 Actions 页面点 “Run workflow” 即可。
 
 concurrency:
   group: tc-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
   typecheck:
-    runs-on: macos-13
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -49,5 +49,5 @@ jobs:
           done
 
           echo "===== tail ====="
-          tail -30 /tmp/tc.log
+          tail -40 /tmp/tc.log
           exit $CODE
