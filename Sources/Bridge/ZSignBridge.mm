@@ -40,16 +40,11 @@ static NSString *NameField(X509_NAME *name, int nid) {
 @implementation ZSignBridge
 
 /// 取 PKCS7 SignedData 的内嵌内容（mobileprovision 的 plist 就在这里）
+/// 用 OpenSSL 的 PKCS7_get_octet_string：它内部兼容 PKCS7 各版本里
+/// d.sign->contents 的结构差异（3.x 里那是嵌套的 PKCS7*，不是 ASN1_TYPE*）。
 static NSData *ExtractSignedContent(PKCS7 *p7) {
     if (p7 == NULL) return nil;
-    if (!PKCS7_type_is_signed(p7)) return nil;
-    if (p7->d.sign == NULL) return nil;
-    if (p7->d.sign->contents == NULL) return nil;
-
-    ASN1_TYPE *contents = p7->d.sign->contents;
-    if (contents->type != V_ASN1_OCTET_STRING) return nil;
-
-    ASN1_OCTET_STRING *os = contents->value.octet_string;
+    ASN1_OCTET_STRING *os = PKCS7_get_octet_string(p7);
     if (os == NULL || os->data == NULL || os->length <= 0) return nil;
 
     return [NSData dataWithBytes:os->data length:(NSUInteger)os->length];
